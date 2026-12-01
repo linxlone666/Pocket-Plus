@@ -1,10 +1,26 @@
+<p><img src="docs/app-icon.svg" alt="Pocket Plus app icon" width="88"></p>
+
 # Pocket Plus
 
-Pocket Plus is a standalone Android app for a controller with digital buttons. By default, hold Select and tap R1/L1 for media volume or R2/L2 for brightness. Keep both buttons held for one second to repeat the adjustment. Release either button to stop. The overlay shows a segmented meter for the level you changed, alongside the time and battery status. It closes automatically.
+Pocket Plus adds controller shortcuts, a performance HUD, button remapping, and an on-screen keyboard to Android handhelds.
+
+[Download the latest APK](https://github.com/linxlone666/Pocket-Plus/releases/latest)
+
+By default, hold Select and tap R1/L1 for media volume or R2/L2 for brightness. Keep both buttons held for one second to repeat the adjustment. Release either button to stop. The overlay shows a segmented meter for the level you changed, alongside the time and battery status. It closes automatically.
 
 The app requires Android 9 or later and was tested on a Retroid Pocket 6 running Android 13. It uses Android Accessibility to detect shortcuts and the Modify system settings permission to adjust brightness. The in-app updater connects to GitHub when you check for or download an update.
 
 Open **Quick Adjust** to change the size, slide durations, time on screen, button bindings, or repeat behavior. Tap one button in the recorder to bind a single press. To record a combo, hold the first button, press the second, and release both. To bind a rear button that does not register, first map it to an unused digital key in your handheld settings. **Settings** contains the permission controls and the Dark, Light, and Material You themes. The selected theme applies to the app and the overlay. Material You uses Android's palette on Android 12 or later.
+
+## Screenshots
+
+| Quick Adjust | Performance |
+| --- | --- |
+| ![Quick Adjust with volume and brightness previews](docs/screenshots/quick-adjust.png) | ![Performance metrics, live status, and the HUD preview](docs/screenshots/performance.png) |
+
+| Button Remap | Lighting |
+| --- | --- |
+| ![Retroid Pocket 6 button and trigger remapping diagram](docs/screenshots/button-remap.png) | ![Stick lighting controls and color picker](docs/screenshots/lighting.png) |
 
 ## Set up on the Pocket 6
 
@@ -27,9 +43,9 @@ In **Button Remap**, enable **Home and Back gestures**, then choose actions dire
 
 ## Performance overlay
 
-Open **Performance** to enable the overlay, pick Inline, List, Full list, or Top grid, and choose a preset or select individual metrics. The floating HUD starts off after a device reboot. Use the gear beside FPS to show its recent history. The gear beside Battery controls the readings shown in the HUD and Live status. The live preview reflects the HUD settings. RAM display offers percentage, used / total GiB, and used GiB. Drag the HUD to move it or pinch it to resize. Pin it to pass touches through to your game. Use Background, HUD scale, and Metric order to change its appearance, or Reset position to return it to a corner. Record a button or combo under Controller shortcuts to toggle the overlay or cycle its layout. Battery level, battery temperature, battery power, RAM, and display refresh rate use Android's built-in readings. Battery power estimates charging or discharge at the battery from current and voltage. Battery time estimates runtime while discharging and time to full while charging. A plug replaces watts when Android reports external power without active charging. The Pocket 6 can show fan duty as a percentage, RPM when the firmware reports it, or both.
+Open **Performance** to enable the overlay, pick Inline, List, Full list, or Top grid, and choose a preset or select individual metrics. The HUD returns after wake and unlock or after Pocket Plus recovers from a crash. It starts off after a device reboot. Use the gear beside FPS to turn on the frame-time graph. The gear beside Battery controls the readings shown in the HUD and Live status. The live preview reflects the HUD settings. RAM display offers percentage, used / total GiB, and used GiB. Drag the HUD to move it or pinch it to resize. Pin it to pass touches through to your game. Use Background, HUD scale, and Metric order to change its appearance, or Reset position to return it to a corner. Record a button or combo under Controller shortcuts to toggle the overlay or cycle its layout. Battery level, battery temperature, battery power, RAM, and display refresh rate use Android's built-in readings. Battery power estimates charging or discharge at the battery from current and voltage. A plus sign marks charging. Battery time estimates runtime while discharging and time to full while charging. A plug replaces watts when Android reports external power without active charging. The Pocket 6 can show fan duty as a percentage, RPM when the firmware reports it, or both.
 
-CPU and GPU load and chip temperatures work directly on the Pocket 6. Other devices may restrict access to these counters. On compatible stock firmware such as the Pocket 6, FPS reads the foreground app's frame timings through the handheld's built-in service. It needs no separate setup. A dash indicates that the selected reading is unavailable.
+CPU and GPU load and chip temperatures work directly on the Pocket 6. Other devices may restrict access to these counters. On compatible stock firmware such as the Pocket 6, FPS reads the foreground app's frame timings through the handheld's built-in service. In DroidDeck, the HUD reads presentations from the game surface during a fullscreen session. A dash indicates that the selected reading is unavailable.
 
 ## Stick lighting
 
@@ -39,11 +55,13 @@ On the Retroid Pocket 6, open **Lighting** in the app or **Stick lighting** in Q
 
 - **Perf Mode** sets performance and fan modes per app on stock Retroid Pocket 6 firmware. Add an app from the icon picker and choose its overrides. Pocket Plus restores your previous modes when you leave the app.
 - **Color** adjusts display saturation and color temperature on supported stock firmware.
-- **Settings** lets you enable and choose Pocket Keyboard. The keyboard supports English and Thai, touch and controller input, a numbers and symbols layer, and Shift Lock.
+- **Settings** lets you enable and choose Pocket Keyboard. The keyboard supports English and Thai, touch and controller input, and a numbers and symbols layer. Hold Delete to repeat it, hold a letter key to enter its alternate, or hold a direction to wrap controller focus at the edge.
 
 ## Update Pocket Plus
 
 Open **About → Check for updates** to find the latest stable GitHub release. Pocket Plus verifies the update APK and opens Android’s installer for confirmation. The first time, Android may ask you to allow installs from Pocket Plus. You can also manage this permission under **Settings → App updates**.
+
+Updates keep your settings and presets. On Android 10 or later, select **Keep app data** in the uninstall dialog to keep them for a later reinstall on the same device. Use an APK signed with the same certificate when reinstalling.
 
 ## Build from source
 
@@ -57,4 +75,4 @@ On Windows, run `gradlew.bat :app:assembleDebug`. Gradle writes the debug APK to
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The bundled Inter typeface is available under the [SIL Open Font License](app/src/main/assets/licenses/inter-ofl.txt).

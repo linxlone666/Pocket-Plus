@@ -172,7 +172,7 @@ final class StickLighting {
     }
 
     private Switch createPowerSwitch(Context ui) {
-        Switch toggle = new Switch(ui);
+        Switch toggle = new AppText.Toggle(ui);
         toggle.setContentDescription(ui.getString(R.string.navigation_stick_lighting));
         toggle.setFocusable(true);
         Runnable refresh = () -> toggle.setChecked(left || right);
@@ -224,7 +224,7 @@ final class StickLighting {
         boolean[] updating = {false};
         LightingColorWheel wheel = new LightingColorWheel(ui, value -> setColor(rightSide[0], value));
         palette.addView(wheel, new LinearLayout.LayoutParams(-1, dp(ui, compact ? (wide ? 122 : 112) : (wide ? 186 : 152))));
-        TextView preview = new TextView(ui);
+        TextView preview = new AppText.Label(ui);
         preview.setGravity(Gravity.CENTER);
         preview.setTextSize(13);
         LinearLayout.LayoutParams previewLayout = new LinearLayout.LayoutParams(dp(ui, 100), dp(ui, compact ? 20 : 26));
@@ -269,7 +269,7 @@ final class StickLighting {
                         } else refreshControls();
                     }
                 });
-        Switch link = new Switch(ui);
+        Switch link = new AppText.Toggle(ui);
         link.setText(R.string.navigation_lighting_link);
         link.setTextColor(panel.foregroundColor());
         link.setMinHeight(dp(ui, compact ? 27 : 36));

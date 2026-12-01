@@ -88,7 +88,7 @@ final class NavigationPanel extends LinearLayout {
             header.setMinimumHeight(dp(24));
         }
         heading.setText(title);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setTypeface(heading.getResources().getFont(R.font.inter), Typeface.BOLD);
         header.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         if (detail != 0) {
             TextView hint = label(12);
@@ -157,7 +157,7 @@ final class NavigationPanel extends LinearLayout {
         Switch[] switches = new Switch[labels.length];
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < labels.length; i++) {
-            Switch toggle = new Switch(getContext());
+            Switch toggle = new AppText.Toggle(getContext());
             toggle.setText(labels[i]);
             toggle.setTextColor(foreground);
             toggle.setChecked(values[i]);
@@ -281,7 +281,7 @@ final class NavigationPanel extends LinearLayout {
                 } else {
                     TextView key = label(12);
                     key.setText(keys[i]);
-                    key.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                    key.setTypeface(key.getResources().getFont(R.font.inter), Typeface.BOLD);
                     tile.addView(key, new LayoutParams(dp(32), LayoutParams.WRAP_CONTENT));
                 }
             }
@@ -301,14 +301,14 @@ final class NavigationPanel extends LinearLayout {
             TextView action = label(compact ? 11 : 12);
             action.setText(labels[i]);
             if (selected || folderRow) {
-                action.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                action.setTypeface(action.getResources().getFont(R.font.inter), Typeface.BOLD);
             }
             if (statuses != null && statuses[i] != 0) {
                 LinearLayout copy = new LinearLayout(getContext());
                 copy.setOrientation(VERTICAL);
                 copy.addView(action);
                 TextView status = label(11);
-                status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                status.setTypeface(status.getResources().getFont(R.font.inter), Typeface.BOLD);
                 status.setText(statuses[i]);
                 copy.addView(status);
                 tile.addView(copy, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -338,7 +338,7 @@ final class NavigationPanel extends LinearLayout {
         TextView badge = label(10);
         badge.setText(key);
         badge.setGravity(Gravity.CENTER);
-        badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        badge.setTypeface(badge.getResources().getFont(R.font.inter), Typeface.BOLD);
         badge.setPadding(dp(4), 0, dp(4), 0);
         badge.setMinimumWidth(dp(18));
         GradientDrawable fill = new GradientDrawable();
@@ -388,7 +388,7 @@ final class NavigationPanel extends LinearLayout {
     }
 
     private TextView label(int sp) {
-        TextView view = new TextView(getContext());
+        TextView view = new AppText.Label(getContext());
         view.setTextSize(sp);
         view.setTextColor(foreground);
         return view;

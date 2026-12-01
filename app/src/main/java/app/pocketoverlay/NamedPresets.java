@@ -18,7 +18,8 @@ final class NamedPresets {
             OverlaySettings.PERFORMANCE_POSITION, OverlaySettings.PERFORMANCE_X, OverlaySettings.PERFORMANCE_Y,
             OverlaySettings.PERFORMANCE_OPACITY, OverlaySettings.PERFORMANCE_SCALE, OverlaySettings.PERFORMANCE_ORDER,
             OverlaySettings.PERFORMANCE_LOCKED, OverlaySettings.PERFORMANCE_RAM_FORMAT, OverlaySettings.PERFORMANCE_FAN_FORMAT,
-            OverlaySettings.PERFORMANCE_BATTERY_FIELDS, OverlaySettings.PERFORMANCE_FPS_GRAPH
+            OverlaySettings.PERFORMANCE_BATTERY_FIELDS, OverlaySettings.PERFORMANCE_FPS_GRAPH,
+            OverlaySettings.PERFORMANCE_RAM_DECIMALS, OverlaySettings.PERFORMANCE_TEMPERATURE_DECIMALS
     };
 
     private final SharedPreferences settings;

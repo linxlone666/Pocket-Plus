@@ -20,7 +20,7 @@ final class PerformanceStatus {
     private final PerformanceStats stats = new PerformanceStats();
     private final PerformanceReadings readings;
     private final SharedPreferences settings;
-    private final TextView preview;
+    private final PerformanceHud.Panel preview;
     private final View batteryCard;
     private Bundle latest = Bundle.EMPTY;
     private Intent battery;
@@ -30,7 +30,7 @@ final class PerformanceStatus {
     private boolean visible;
     private boolean sampling;
 
-    PerformanceStatus(Context context, Map<PerformanceMetric, TextView> values, TextView preview, View batteryCard) {
+    PerformanceStatus(Context context, Map<PerformanceMetric, TextView> values, PerformanceHud.Panel preview, View batteryCard) {
         this.context = context;
         this.values = values;
         this.preview = preview;
@@ -55,7 +55,7 @@ final class PerformanceStatus {
             boolean readFanRpm = OverlaySettings.fanFormat(settings) != OverlaySettings.FAN_PERCENTAGE;
             worker.execute(() -> {
                 // The dashboard is foreground here, so there is no game surface to sample.
-                Bundle sample = stats.sample(PerformanceMetric.SAMPLED & ~PerformanceMetric.FPS.bit, fullList, readFanRpm);
+                Bundle sample = stats.sample(PerformanceMetric.SAMPLED & ~PerformanceMetric.FPS.bit, fullList, readFanRpm, false);
                 handler.post(() -> {
                     sampling = false;
                     if (visible) {
@@ -102,7 +102,7 @@ final class PerformanceStatus {
                 width);
     }
 
-    void draw(TextView target, int metrics, int layout, int scale, int opacity, int width) {
+    void draw(PerformanceHud.Panel target, int metrics, int layout, int scale, int opacity, int width) {
         PerformanceHud.render(target, settings, readings, battery, latest, metrics, layout, scale, opacity, width);
     }
 

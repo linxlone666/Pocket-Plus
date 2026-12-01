@@ -4,8 +4,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -25,17 +28,50 @@ import java.util.Objects;
 
 final class PerformanceHud {
     private static final char PLUG_PLACEHOLDER = '\ufffc';
-    static final String FPS_HISTORY = "fps_history";
-    static final int FPS_HISTORY_LENGTH = 30;
 
     private PerformanceHud() {}
 
-    static void setup(TextView panel) {
-        panel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        panel.setEllipsize(TextUtils.TruncateAt.END);
+    static final class Panel extends TextView {
+        private static final ColorFilter DARK_OUTLINE = new PorterDuffColorFilter(0xff000000, PorterDuff.Mode.SRC_IN);
+        private static final ColorFilter LIGHT_OUTLINE = new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN);
+        private final Paint outline = new Paint();
+
+        Panel(Context context) {
+            super(context);
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            setEllipsize(TextUtils.TruncateAt.END);
+            outline.setColorFilter(DARK_OUTLINE);
+        }
+
+        void setDarkTheme(boolean dark) {
+            ColorFilter next = dark ? DARK_OUTLINE : LIGHT_OUTLINE;
+            if (outline.getColorFilter() != next) {
+                outline.setColorFilter(next);
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            TextPaint paint = getPaint();
+            float previousWidth = paint.getStrokeWidth();
+            Paint.Style previousStyle = paint.getStyle();
+            int layer = canvas.saveLayer(getScrollX(), getScrollY(), getScrollX() + getWidth(),
+                    getScrollY() + getHeight(), outline);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(getResources().getDisplayMetrics().density * 1.8f);
+            try {
+                super.onDraw(canvas);
+            } finally {
+                paint.setStyle(previousStyle);
+                paint.setStrokeWidth(previousWidth);
+                canvas.restoreToCount(layer);
+            }
+            super.onDraw(canvas);
+        }
     }
 
-    static void render(TextView panel, SharedPreferences settings, PerformanceReadings readings,
+    static void render(Panel panel, SharedPreferences settings, PerformanceReadings readings,
             Intent battery, Bundle sample, int metrics, int style, float scale, int opacity, int width) {
         Context context = panel.getContext();
         int theme = settings.getInt(OverlaySettings.THEME, OverlaySettings.DARK);
@@ -55,7 +91,7 @@ final class PerformanceHud {
             panel.setBackground(shape);
         }
         panel.setTextColor(OverlayView.statusColor(context, theme, dark));
-        panel.setShadowLayer(opacity == 0 ? dp(context, 2) : 0, 0, 0, 0xff000000);
+        panel.setDarkTheme(dark);
 
         boolean grid = style == OverlaySettings.PERFORMANCE_TOP_GRID;
         boolean inline = grid || style == OverlaySettings.PERFORMANCE_INLINE;
@@ -68,12 +104,13 @@ final class PerformanceHud {
         List<PerformanceGroup> groups = PerformanceGroup.order(settings);
         int labelWidth = inline ? 0 : labelWidth(context, groups, metrics, fullList, sample);
         SpannableStringBuilder text = new SpannableStringBuilder();
-        boolean showFpsGraph = PerformanceMetric.FPS.selected(metrics)
+        boolean showFrameTimeGraph = PerformanceMetric.FPS.selected(metrics)
                 && settings.getBoolean(OverlaySettings.PERFORMANCE_FPS_GRAPH, false);
-        float[] history = showFpsGraph ? sample.getFloatArray(FPS_HISTORY) : null;
-        FpsGraph graph = showFpsGraph ? new FpsGraph(history, color(PerformanceMetric.FPS, dark)) : null;
+        float[] history = showFrameTimeGraph ? sample.getFloatArray(FrameTimeHistory.KEY) : null;
+        int graphColor = grid ? (dark ? 0xffa6df84 : 0xff3d713f) : color(PerformanceMetric.FPS, dark);
+        FrameTimeGraph graph = showFrameTimeGraph ? new FrameTimeGraph(history, graphColor, grid) : null;
         if (grid) {
-            appendGrid(text, context, readings, battery, sample, groups, metrics, dark, ramFormat, fanFormat, graph);
+            appendGrid(text, context, readings, battery, sample, groups, metrics, dark, fanFormat, graph);
         } else {
             appendStandard(text, context, readings, battery, sample, groups, metrics, inline, fullList,
                     labelWidth, dark, ramFormat, fanFormat, graph);
@@ -106,7 +143,8 @@ final class PerformanceHud {
         if (Math.abs(panel.getTextSize() - size) > 0.1f) {
             panel.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
         }
-        int presentation = Objects.hash(dark, ramFormat, fanFormat, style, showFpsGraph, Arrays.hashCode(history));
+        int presentation = Objects.hash(dark, ramFormat, fanFormat, style, showFrameTimeGraph, Arrays.hashCode(history),
+                OverlaySettings.ramDecimals(settings), OverlaySettings.temperatureDecimals(settings));
         if (!TextUtils.equals(panel.getText(), text) || !Integer.valueOf(presentation).equals(panel.getTag())) {
             panel.setText(text);
             panel.setTag(presentation);
@@ -116,7 +154,7 @@ final class PerformanceHud {
     private static void appendStandard(SpannableStringBuilder text, Context context,
             PerformanceReadings readings, Intent battery, Bundle sample, List<PerformanceGroup> groups,
             int metrics, boolean inline, boolean fullList, int labelWidth, boolean dark, int ramFormat, int fanFormat,
-            FpsGraph graph) {
+            FrameTimeGraph graph) {
         boolean showPlug = PerformanceReadings.poweredWithoutCharging(battery);
         for (PerformanceGroup group : groups) {
             if (group == PerformanceGroup.CHARGE) {
@@ -147,6 +185,7 @@ final class PerformanceHud {
                             } else {
                                 values.append(value);
                             }
+                            raiseUnit(values, metric, value);
                         }
                         hasPowerOrRuntime |= isPowerOrRuntime;
                     }
@@ -164,11 +203,11 @@ final class PerformanceHud {
             boolean showSecondary = secondary != null && secondary.selected(metrics);
             if (showPrimary) {
                 appendLabel(text, label(context, primary), primary, inline, dark, labelWidth);
-                String value = readings.value(primary, battery, sample);
-                if (primary == PerformanceMetric.CPU || primary == PerformanceMetric.GPU
-                        || (primary == PerformanceMetric.MEMORY
-                                && ramFormat == OverlaySettings.RAM_PERCENTAGE)) {
+                String value = formatValue(context, primary, readings.value(primary, battery, sample));
+                if (primary == PerformanceMetric.CPU || primary == PerformanceMetric.GPU) {
                     appendUsage(text, context, value);
+                } else if (primary == PerformanceMetric.MEMORY && ramFormat == OverlaySettings.RAM_PERCENTAGE) {
+                    appendRightAligned(text, value, readings.ramTemplate());
                 } else if (!inline && primary == PerformanceMetric.FAN
                         && fanFormat != OverlaySettings.FAN_RPM_ONLY) {
                     int separator = value.indexOf(' ');
@@ -183,6 +222,7 @@ final class PerformanceHud {
                 } else {
                     appendNumber(text, value);
                 }
+                raiseUnit(text, primary, value);
                 if (primary == PerformanceMetric.FPS && graph != null) {
                     text.append(' ');
                     int start = text.length();
@@ -206,6 +246,7 @@ final class PerformanceHud {
                         appendNumber(text, value);
                     }
                 }
+                raiseUnit(text, secondary, value);
             }
             if (fullList && showPrimary && primary == PerformanceMetric.CPU) {
                 appendCpuCores(text, context, sample, dark, labelWidth);
@@ -215,12 +256,11 @@ final class PerformanceHud {
 
     private static void appendGrid(SpannableStringBuilder text, Context context, PerformanceReadings readings,
             Intent battery, Bundle sample, List<PerformanceGroup> groups, int metrics, boolean dark,
-            int ramFormat, int fanFormat, FpsGraph graph) {
+            int fanFormat, FrameTimeGraph graph) {
         boolean showPlug = PerformanceReadings.poweredWithoutCharging(battery);
         for (PerformanceGroup group : groups) {
-            StringBuilder value = new StringBuilder();
-            int plugIndex = -1;
-            StringBuilder reserve = new StringBuilder();
+            SpannableStringBuilder value = new SpannableStringBuilder();
+            SpannableStringBuilder reserve = new SpannableStringBuilder();
             PerformanceMetric[] members = group == PerformanceGroup.CHARGE ? PerformanceMetric.BATTERY_READINGS
                     : group.secondary == null ? new PerformanceMetric[]{group.primary}
                     : new PerformanceMetric[]{group.primary, group.secondary};
@@ -231,38 +271,36 @@ final class PerformanceHud {
                     reserve.append(' ');
                 }
                 if (metric == PerformanceMetric.POWER && showPlug) {
-                    plugIndex = value.length();
-                    value.append(PLUG_PLACEHOLDER);
+                    appendPlug(value);
                 } else {
-                    value.append(readings.value(metric, battery, sample));
+                    String reading = readings.value(metric, battery, sample);
+                    appendMetricValue(value, metric, formatValue(context, metric, reading));
                 }
-                reserve.append(gridTemplate(metric, ramFormat, fanFormat));
+                appendMetricValue(reserve, metric, gridTemplate(metric, readings, fanFormat));
             }
             if (value.length() == 0) continue;
             String name = label(context, group.primary);
             int start = text.length();
-            text.append(name).append(' ').append(value);
+            text.append(name).append(' ').append(value.toString());
             boolean batteryCell = group == PerformanceGroup.CHARGE;
-            FpsGraph cellGraph = group.primary == PerformanceMetric.FPS ? graph : null;
+            FrameTimeGraph cellGraph = group.primary == PerformanceMetric.FPS ? graph : null;
             if (cellGraph != null) text.append(PLUG_PLACEHOLDER);
-            text.setSpan(new GridCell(name, value.toString(), reserve.toString(), color(group.primary, dark),
-                    batteryCell, plugIndex, start != 0, cellGraph), start, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new GridCell(name, new GridValue(value), new GridValue(reserve),
+                    color(group.primary, dark), batteryCell, start != 0, cellGraph),
+                    start, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
-    private static String gridTemplate(PerformanceMetric metric, int ram, int fan) {
+    private static String gridTemplate(PerformanceMetric metric, PerformanceReadings readings, int fan) {
         switch (metric) {
-            case FPS: return "000";
+            case FPS: return "000 FPS";
             case REFRESH_RATE: return "000 Hz";
             case CPU_TEMPERATURE:
             case GPU_TEMPERATURE:
-            case BATTERY_TEMPERATURE: return "00.0 °C";
-            case BATTERY_TIME: return "~00h 00m";
-            case POWER: return "-00.00 W";
-            case MEMORY:
-                if (ram == OverlaySettings.RAM_USED_ONLY) return "00.0 GiB";
-                if (ram == OverlaySettings.RAM_USED_TOTAL) return "00.0 / 00.0 GiB";
-                return "100%";
+            case BATTERY_TEMPERATURE: return readings.temperatureTemplate();
+            case BATTERY_TIME: return "00:00";
+            case POWER: return "+00.00 W";
+            case MEMORY: return readings.ramTemplate();
             case FAN:
                 if (fan == OverlaySettings.FAN_RPM_ONLY) return "0000 RPM";
                 if (fan == OverlaySettings.FAN_PERCENTAGE_AND_RPM) return "100% 0000 RPM";
@@ -271,22 +309,112 @@ final class PerformanceHud {
         }
     }
 
+    private static String formatValue(Context context, PerformanceMetric metric, String value) {
+        return metric == PerformanceMetric.FPS && !"—".equals(value)
+                ? context.getString(R.string.performance_fps_unit, value) : value;
+    }
+
+    private static void raiseUnit(SpannableStringBuilder text, PerformanceMetric metric, String value) {
+        String unit;
+        switch (metric) {
+            case MEMORY: unit = " GiB"; break;
+            case POWER: unit = " W"; break;
+            case FPS: unit = " FPS"; break;
+            case CPU_TEMPERATURE:
+            case GPU_TEMPERATURE:
+            case BATTERY_TEMPERATURE: unit = " °C"; break;
+            default: return;
+        }
+        if (value.endsWith(unit)) {
+            text.setSpan(new RaisedUnit(), text.length() - unit.length(), text.length(),
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    private static void appendMetricValue(SpannableStringBuilder text, PerformanceMetric metric, String value) {
+        text.append(value);
+        raiseUnit(text, metric, value);
+    }
+
+    private static final class RaisedUnit extends ReplacementSpan {
+        private static final float SCALE = .72f;
+        private static final float RISE = .34f;
+
+        private static float measure(Paint paint, CharSequence text, int start, int end) {
+            float size = paint.getTextSize();
+            paint.setTextSize(size * SCALE);
+            float width = paint.measureText(text, start + 1, end);
+            paint.setTextSize(size);
+            return width;
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
+            return (int) Math.ceil(measure(paint, text, start, end));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y,
+                int bottom, Paint paint) {
+            float size = paint.getTextSize();
+            paint.setTextSize(size * SCALE);
+            canvas.drawText(text, start + 1, end, x, y - size * RISE, paint);
+            paint.setTextSize(size);
+        }
+    }
+
+    private static final class GridValue {
+        private final SpannableStringBuilder value;
+        private final ReplacementSpan[] spans;
+
+        GridValue(SpannableStringBuilder value) {
+            this.value = value;
+            spans = value.getSpans(0, value.length(), ReplacementSpan.class);
+            Arrays.sort(spans, (left, right) -> Integer.compare(value.getSpanStart(left), value.getSpanStart(right)));
+        }
+
+        float width(Paint paint) {
+            float width = 0;
+            int offset = 0;
+            for (ReplacementSpan span : spans) {
+                int start = value.getSpanStart(span);
+                int end = value.getSpanEnd(span);
+                width += paint.measureText(value, offset, start) + span.getSize(paint, value, start, end, null);
+                offset = end;
+            }
+            return width + paint.measureText(value, offset, value.length());
+        }
+
+        void draw(Canvas canvas, float x, int y, Paint paint) {
+            int offset = 0;
+            for (ReplacementSpan span : spans) {
+                int start = value.getSpanStart(span);
+                int end = value.getSpanEnd(span);
+                canvas.drawText(value, offset, start, x, y, paint);
+                x += paint.measureText(value, offset, start);
+                span.draw(canvas, value, start, end, x, 0, y, 0, paint);
+                x += span.getSize(paint, value, start, end, null);
+                offset = end;
+            }
+            canvas.drawText(value, offset, value.length(), x, y, paint);
+        }
+    }
+
     private static final class GridCell extends ReplacementSpan {
-        private final String label, value, reserve;
+        private final String label;
+        private final GridValue value, reserve;
         private final int color;
         private final boolean battery, divider;
-        private final int plugIndex;
-        private final FpsGraph graph;
+        private final FrameTimeGraph graph;
 
-        GridCell(String label, String value, String reserve, int color, boolean battery, int plugIndex,
-                boolean divider, FpsGraph graph) {
+        GridCell(String label, GridValue value, GridValue reserve, int color, boolean battery,
+                boolean divider, FrameTimeGraph graph) {
             this.graph = graph;
             this.label = label;
             this.value = value;
             this.reserve = reserve;
             this.color = color;
             this.battery = battery;
-            this.plugIndex = plugIndex;
             this.divider = divider;
         }
 
@@ -294,12 +422,9 @@ final class PerformanceHud {
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
             float size = paint.getTextSize();
             if (metrics != null) paint.getFontMetricsInt(metrics);
-            float valueWidth = plugIndex < 0 ? paint.measureText(value)
-                    : paint.measureText(value, 0, plugIndex) + size
-                            + paint.measureText(value, plugIndex + 1, value.length());
-            float graphWidth = graph == null ? 0 : graph.width(paint) + size * .5f;
-            return (int) Math.ceil(paint.measureText(label) + Math.max(valueWidth,
-                    paint.measureText(reserve)) + size * 1.3f + graphWidth);
+            float graphWidth = graph == null ? 0 : graph.width(paint) + size * 1.15f;
+            return (int) Math.ceil(paint.measureText(label) + Math.max(value.width(paint),
+                    reserve.width(paint)) + size * 1.3f + graphWidth);
         }
 
         @Override
@@ -307,48 +432,51 @@ final class PerformanceHud {
                 int bottom, Paint paint) {
             float size = paint.getTextSize();
             int ink = paint.getColor();
-            if (divider) {
-                paint.setColor((ink & 0xffffff) | 0x64000000);
-                canvas.drawRect(x, top + size * .08f, x + Math.max(1, size * .06f),
-                        bottom - size * .08f, paint);
-            }
+            boolean drawingFill = paint.getStyle() != Paint.Style.STROKE;
+            if (divider && drawingFill) drawDivider(canvas, x, top, bottom, ink, paint);
             paint.setColor(color);
             canvas.drawText(label, x + size * .43f, y, paint);
             paint.setColor(ink);
             if (battery) {
                 float left = x + size * .88f + paint.measureText(label);
-                if (plugIndex < 0) {
-                    canvas.drawText(value, left, y, paint);
-                } else {
-                    canvas.drawText(value, 0, plugIndex, left, y, paint);
-                    float plugX = left + paint.measureText(value, 0, plugIndex);
-                    drawPlug(canvas, plugX, y - size * .72f, size, paint);
-                    canvas.drawText(value, plugIndex + 1, value.length(), plugX + size, y, paint);
-                }
+                value.draw(canvas, left, y, paint);
             } else {
                 float right = x + getSize(paint, text, start, end, null) - size * .43f;
                 if (graph != null) {
                     right -= graph.width(paint);
-                    graph.drawLine(canvas, right, y, paint);
-                    right -= size * .5f;
+                    if (drawingFill) {
+                        graph.drawLine(canvas, right, y, paint);
+                        drawDivider(canvas, right - size * .56f, top, bottom, ink, paint);
+                        paint.setColor(ink);
+                    }
+                    right -= size * 1.15f;
                 }
-                canvas.drawText(value, right - paint.measureText(value), y, paint);
+                value.draw(canvas, right - value.width(paint), y, paint);
             }
         }
     }
 
-    private static final class FpsGraph extends ReplacementSpan {
+    private static void drawDivider(Canvas canvas, float x, int top, int bottom, int ink, Paint paint) {
+        float size = paint.getTextSize();
+        paint.setColor((ink & 0xffffff) | 0x64000000);
+        canvas.drawRect(x, top + size * .17f, x + Math.max(1, size * .05f), bottom - size * .17f, paint);
+    }
+
+    private static final class FrameTimeGraph extends ReplacementSpan {
+        private static final float SCALE_MILLIS = 50f;
         private final float[] history;
         private final int color;
+        private final boolean wide;
         private final Path line = new Path();
 
-        FpsGraph(float[] history, int color) {
+        FrameTimeGraph(float[] history, int color, boolean wide) {
             this.history = history;
             this.color = color;
+            this.wide = wide;
         }
 
         float width(Paint paint) {
-            return paint.getTextSize() * 4.5f;
+            return paint.getTextSize() * (wide ? 6.5f : 4.5f);
         }
 
         @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
@@ -358,7 +486,7 @@ final class PerformanceHud {
 
         @Override public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y,
                 int bottom, Paint paint) {
-            drawLine(canvas, x, y, paint);
+            if (paint.getStyle() != Paint.Style.STROKE) drawLine(canvas, x, y, paint);
         }
 
         void drawLine(Canvas canvas, float left, int baseline, Paint paint) {
@@ -371,15 +499,13 @@ final class PerformanceHud {
             paint.setColor((previousColor & 0xffffff) | 0x55000000);
             canvas.drawRect(left, bottom, left + width, bottom + Math.max(1, size * .055f), paint);
             if (history != null) {
-                float max = 60f;
-                for (float fps : history) if (Float.isFinite(fps)) max = Math.max(max, fps);
                 line.reset();
-                float step = width / (FPS_HISTORY_LENGTH - 1);
+                float step = width / (FrameTimeHistory.LENGTH - 1);
                 float x = left + width - (history.length - 1) * step;
                 boolean connected = false;
-                for (float fps : history) {
-                    if (Float.isFinite(fps)) {
-                        float y = bottom - Math.max(0, fps) / max * size * .70f;
+                for (float millis : history) {
+                    if (Float.isFinite(millis)) {
+                        float y = bottom - Math.min(millis, SCALE_MILLIS) / SCALE_MILLIS * size * .70f;
                         if (connected) line.lineTo(x, y);
                         else line.moveTo(x, y);
                         connected = true;
@@ -422,7 +548,9 @@ final class PerformanceHud {
         @Override
         public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y,
                 int bottom, Paint paint) {
-            drawPlug(canvas, x, y - paint.getTextSize() * .72f, paint.getTextSize(), paint);
+            if (paint.getStyle() != Paint.Style.STROKE) {
+                drawPlug(canvas, x, y - paint.getTextSize() * .72f, paint.getTextSize(), paint);
+            }
         }
     }
 

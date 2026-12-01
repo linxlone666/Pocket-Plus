@@ -34,6 +34,8 @@ final class OverlaySettings {
     static final int FAN_RPM_ONLY = 1;
     static final int FAN_PERCENTAGE_AND_RPM = 2;
     static final String PERFORMANCE_RAM_FORMAT = "performance_ram_format";
+    static final String PERFORMANCE_RAM_DECIMALS = "performance_ram_decimals";
+    static final String PERFORMANCE_TEMPERATURE_DECIMALS = "performance_temperature_decimals";
     private static final String LEGACY_RAM_AMOUNT = "performance_ram_amount";
     static final int RAM_PERCENTAGE = 0;
     static final int RAM_USED_TOTAL = 1;
@@ -172,6 +174,15 @@ final class OverlaySettings {
     static int ramFormat(SharedPreferences settings) {
         int previous = settings.getBoolean(LEGACY_RAM_AMOUNT, false) ? RAM_USED_TOTAL : RAM_PERCENTAGE;
         return settings.getInt(PERFORMANCE_RAM_FORMAT, previous);
+    }
+
+    static int ramDecimals(SharedPreferences settings) {
+        int defaultDecimals = ramFormat(settings) == RAM_PERCENTAGE ? 0 : 1;
+        return Math.max(0, Math.min(2, settings.getInt(PERFORMANCE_RAM_DECIMALS, defaultDecimals)));
+    }
+
+    static int temperatureDecimals(SharedPreferences settings) {
+        return Math.max(0, Math.min(2, settings.getInt(PERFORMANCE_TEMPERATURE_DECIMALS, 1)));
     }
 
     static boolean usesDarkColors(Context context, int theme) {

@@ -15,7 +15,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.text.Layout;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -23,14 +25,14 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
-import android.widget.TextView;
 
-import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static final int UPDATE_INTERVAL_MS = 1000;
+    private static final int GRAPH_INTERVAL_MS = 250;
+    private static final int WAKE_RETRY_WINDOW_MS = 4000;
 
     private final Context context;
     private final SharedPreferences settings;
@@ -39,31 +41,43 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
     private final KeyguardManager keyguard;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = this::refresh;
+    private final Runnable recoverWindow = this::recoverWindow;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final PerformanceReadings readings;
     private final ScaleGestureDetector pinch;
     private float gestureScale;
     private boolean pinched;
     private final PerformanceStats localStats = new PerformanceStats();
+    private final FrameTimeHistory frameHistory = new FrameTimeHistory();
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
+            String action = intent.getAction();
+            if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
                 battery = intent;
+            } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                wakeRetryUntil = 0;
+                handler.removeCallbacks(refresh);
+                hide();
             } else {
+                // The screen-on broadcast can arrive before the window manager becomes interactive.
+                wakeRetryUntil = SystemClock.uptimeMillis() + WAKE_RETRY_WINDOW_MS;
                 refresh();
             }
         }
     };
     private Intent battery;
-    private TextView panel;
+    private PerformanceHud.Panel panel;
     private WindowManager.LayoutParams placement;
     private boolean dragging;
     private float dragX;
     private float dragY;
     private Bundle sampledReadings = Bundle.EMPTY;
     private boolean sampling;
-    private final ArrayDeque<Float> fpsHistory = new ArrayDeque<>();
+    private long nextStatsSample;
+    private long wakeRetryUntil;
+    private boolean closed;
+    private int sampleGeneration;
 
     PerformanceOverlay(Context context, SharedPreferences settings, WindowManager windows) {
         this.context = context;
@@ -108,6 +122,8 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
                 || OverlaySettings.PERFORMANCE_POSITION.equals(key)
                 || OverlaySettings.PERFORMANCE_FPS_GRAPH.equals(key)
                 || OverlaySettings.PERFORMANCE_RAM_FORMAT.equals(key)
+                || OverlaySettings.PERFORMANCE_RAM_DECIMALS.equals(key)
+                || OverlaySettings.PERFORMANCE_TEMPERATURE_DECIMALS.equals(key)
                 || OverlaySettings.PERFORMANCE_FAN_FORMAT.equals(key)
                 || OverlaySettings.PERFORMANCE_ORDER.equals(key)
                 || OverlaySettings.PERFORMANCE_OPACITY.equals(key)
@@ -120,9 +136,9 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
                     || OverlaySettings.UI_MOTION.equals(key) || OverlaySettings.PERFORMANCE_LAYOUT.equals(key))) {
                 setTouchability(placement);
                 placement.windowAnimations = UiMotion.enabled(context) ? R.style.PocketHudMotion : 0;
-                windows.updateViewLayout(panel, placement);
+                applyPlacement();
             }
-            TextView previous = panel;
+            PerformanceHud.Panel previous = panel;
             refresh();
             if (panel != null && panel == previous && OverlaySettings.PERFORMANCE_LAYOUT.equals(key)) {
                 UiMotion.reveal(panel, 0.82f, 0, 135);
@@ -132,87 +148,149 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
 
     private void refresh() {
         handler.removeCallbacks(refresh);
+        if (closed) return;
         int metrics = selectedMetrics();
-        if (metrics == 0 || !settings.getBoolean(OverlaySettings.PERFORMANCE_ENABLED, false)
-                || !power.isInteractive() || keyguard.isKeyguardLocked()) {
+        if (metrics == 0 || !settings.getBoolean(OverlaySettings.PERFORMANCE_ENABLED, false)) {
             hide();
             return;
         }
-        if (SetupActivity.visible) {
+        if (!power.isInteractive()) {
             hide();
+            if (SystemClock.uptimeMillis() < wakeRetryUntil) handler.postDelayed(refresh, GRAPH_INTERVAL_MS);
+            return;
+        }
+        if (keyguard.isKeyguardLocked() || SetupActivity.visible) {
+            hide();
+            handler.postDelayed(refresh, UPDATE_INTERVAL_MS);
+            return;
+        }
+        wakeRetryUntil = 0;
+        if (panel == null && !attachPanel()) {
             handler.postDelayed(refresh, UPDATE_INTERVAL_MS);
             return;
         }
         boolean fullList = settings.getInt(OverlaySettings.PERFORMANCE_LAYOUT, OverlaySettings.PERFORMANCE_LIST)
                 == OverlaySettings.PERFORMANCE_FULL_LIST;
-        sampleStats(metrics & PerformanceMetric.SAMPLED, fullList);
-        // Wait for the core list before showing a Full list HUD for the first time.
-        if (panel == null && fullList && PerformanceMetric.CPU.selected(metrics)
-                && !sampledReadings.containsKey(PerformanceStats.CPU_CORE_IDS)) {
-            handler.postDelayed(refresh, UPDATE_INTERVAL_MS);
-            return;
+        boolean graph = showsFrameGraph(metrics);
+        if (!graph) {
+            frameHistory.clear();
+            if (sampledReadings != Bundle.EMPTY) sampledReadings.remove(FrameTimeHistory.KEY);
         }
-        if (panel == null) {
-            panel = new TextView(context);
-            panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            PerformanceHud.setup(panel);
-            panel.setPadding(dp(12), dp(7), dp(12), dp(7));
-            panel.setOnTouchListener(this::drag);
-            panel.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-                if (r - l != oldR - oldL || b - t != oldB - oldT) {
-                    handler.post(this::updatePlacement);
-                }
-            });
-            placement = windowLayout();
-            windows.addView(panel, placement);
-        }
+        sampleStats(metrics & PerformanceMetric.SAMPLED, fullList, graph);
         if (!dragging) {
             render(metrics);
             updatePlacement();
         }
-        handler.postDelayed(refresh, UPDATE_INTERVAL_MS);
+        handler.postDelayed(refresh, graph ? GRAPH_INTERVAL_MS : UPDATE_INTERVAL_MS);
+    }
+
+    private boolean attachPanel() {
+        PerformanceHud.Panel view = new PerformanceHud.Panel(context);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        view.setOnTouchListener(this::drag);
+        view.addOnLayoutChangeListener((changed, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (panel == changed && (r - l != oldR - oldL || b - t != oldB - oldT)) {
+                handler.post(this::updatePlacement);
+            }
+        });
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View attached) {}
+            @Override public void onViewDetachedFromWindow(View detached) {
+                if (panel == detached) requestWindowRecovery();
+            }
+        });
+        WindowManager.LayoutParams layout = windowLayout();
+        try {
+            windows.addView(view, layout);
+        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException rejected) {
+            return false;
+        }
+        panel = view;
+        placement = layout;
+        return true;
+    }
+
+    private void applyPlacement() {
+        try {
+            windows.updateViewLayout(panel, placement);
+        } catch (IllegalArgumentException | WindowManager.BadTokenException | WindowManager.InvalidDisplayException lost) {
+            requestWindowRecovery();
+        }
+    }
+
+    private void requestWindowRecovery() {
+        handler.removeCallbacks(recoverWindow);
+        handler.post(recoverWindow);
+    }
+
+    private void recoverWindow() {
+        if (closed) return;
+        hide();
+        handler.removeCallbacks(refresh);
+        handler.postDelayed(refresh, GRAPH_INTERVAL_MS);
+    }
+
+    void onWindowChanged() {
+        if (!closed && panel == null && power.isInteractive() && !keyguard.isKeyguardLocked()
+                && !SetupActivity.visible && settings.getBoolean(OverlaySettings.PERFORMANCE_ENABLED, false)) {
+            handler.removeCallbacks(refresh);
+            handler.post(refresh);
+        }
     }
 
     private int selectedMetrics() {
         return settings.getInt(OverlaySettings.PERFORMANCE_METRICS, PerformanceMetric.DEFAULT);
     }
 
-    private void sampleStats(int metrics, boolean fullList) {
+    private boolean showsFrameGraph(int metrics) {
+        return PerformanceMetric.FPS.selected(metrics)
+                && settings.getBoolean(OverlaySettings.PERFORMANCE_FPS_GRAPH, false);
+    }
+
+    private void sampleStats(int metrics, boolean fullList, boolean graph) {
         if (sampling || metrics == 0) {
             return;
         }
         sampling = true;
+        long now = SystemClock.uptimeMillis();
+        boolean sampleAll = !graph || now >= nextStatsSample;
+        if (sampleAll) nextStatsSample = now + UPDATE_INTERVAL_MS;
+        int requestedMetrics = sampleAll ? metrics : PerformanceStats.FPS;
+        int generation = sampleGeneration;
         boolean readFanRpm = OverlaySettings.fanFormat(settings) != OverlaySettings.FAN_PERCENTAGE;
         worker.execute(() -> {
-            Bundle latest = localStats.sample(metrics, fullList, readFanRpm);
+            final Bundle latest;
+            try {
+                latest = localStats.sample(requestedMetrics, fullList, readFanRpm, graph);
+            } catch (RuntimeException error) {
+                Log.w("PocketPerformance", "Unable to read HUD samples", error);
+                handler.post(() -> sampling = false);
+                return;
+            }
             handler.post(() -> {
                 sampling = false;
-                if (panel != null) {
-                    if (PerformanceMetric.FPS.selected(metrics) && PerformanceMetric.FPS.selected(selectedMetrics())
-                            && settings.getBoolean(OverlaySettings.PERFORMANCE_FPS_GRAPH, false)) {
-                        if (fpsHistory.size() == PerformanceHud.FPS_HISTORY_LENGTH) fpsHistory.removeFirst();
-                        fpsHistory.addLast(latest.getFloat(Integer.toString(PerformanceMetric.FPS.bit), Float.NaN));
-                        float[] points = new float[fpsHistory.size()];
-                        int index = 0;
-                        for (float sample : fpsHistory) points[index++] = sample;
-                        latest.putFloatArray(PerformanceHud.FPS_HISTORY, points);
-                    } else {
-                        fpsHistory.clear();
-                    }
-                    sampledReadings = latest;
-                    if (!dragging) {
-                        render(selectedMetrics());
-                        updatePlacement();
-                    }
-                } else if (latest.containsKey(PerformanceStats.CPU_CORE_IDS)) {
-                    sampledReadings = latest;
-                    refresh();
+                if (generation != sampleGeneration || panel == null) return;
+                if (graph && showsFrameGraph(selectedMetrics())) {
+                    latest.putFloatArray(FrameTimeHistory.KEY,
+                            frameHistory.update(latest.getLongArray(PerformanceStats.FRAME_PRESENTATIONS)));
+                }
+                latest.remove(PerformanceStats.FRAME_PRESENTATIONS);
+                if (sampleAll) sampledReadings = latest;
+                else sampledReadings.putAll(latest);
+                if (!dragging) {
+                    render(selectedMetrics());
+                    updatePlacement();
                 }
             });
         });
     }
 
     private void render(int metrics) {
+        int paddingX = dp(topGrid() ? 5 : 12);
+        int paddingY = dp(topGrid() ? 3 : 7);
+        if (panel.getPaddingLeft() != paddingX || panel.getPaddingTop() != paddingY) {
+            panel.setPadding(paddingX, paddingY, paddingX, paddingY);
+        }
         PerformanceHud.render(panel, settings, readings, battery, sampledReadings, metrics,
                 settings.getInt(OverlaySettings.PERFORMANCE_LAYOUT, OverlaySettings.PERFORMANCE_LIST),
                 pinched ? gestureScale : hudScale(),
@@ -250,7 +328,10 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
             WindowMetrics metrics = windows.getCurrentWindowMetrics();
             Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
                     WindowInsets.Type.displayCutout());
-            area = new Rect(insets.left, insets.top, metrics.getBounds().width() - insets.right,
+            // Keep the HUD below a visible Android status bar and flush to the top in fullscreen apps.
+            int top = Math.max(insets.top,
+                    metrics.getWindowInsets().getInsets(WindowInsets.Type.statusBars()).top);
+            area = new Rect(insets.left, top, metrics.getBounds().width() - insets.right,
                     metrics.getBounds().height() - insets.bottom);
         } else {
             Point size = new Point();
@@ -299,7 +380,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         }
         if (placement.width != width) {
             placement.width = width;
-            windows.updateViewLayout(panel, placement);
+            applyPlacement();
         }
     }
 
@@ -317,7 +398,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         if (placement.x != nextX || placement.y != nextY) {
             placement.x = nextX;
             placement.y = nextY;
-            windows.updateViewLayout(panel, placement);
+            applyPlacement();
         }
     }
 
@@ -381,18 +462,27 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
     }
 
     private void hide() {
-        if (panel != null) {
-            panel.animate().cancel();
-            windows.removeViewImmediate(panel);
+        handler.removeCallbacks(recoverWindow);
+        PerformanceHud.Panel view = panel;
+        if (view != null) {
             panel = null;
             pinched = false;
             dragging = false;
+            view.animate().cancel();
+            try {
+                windows.removeViewImmediate(view);
+            } catch (IllegalArgumentException alreadyRemoved) {
+                // The system can remove an overlay while changing or disconnecting displays.
+            }
         }
-        fpsHistory.clear();
+        frameHistory.clear();
+        sampleGeneration++;
+        nextStatsSample = 0;
         sampledReadings = Bundle.EMPTY;
     }
 
     void close() {
+        closed = true;
         settings.unregisterOnSharedPreferenceChangeListener(this);
         context.unregisterReceiver(receiver);
         handler.removeCallbacks(refresh);

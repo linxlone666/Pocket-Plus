@@ -312,41 +312,72 @@ public final class SetupActivity extends Activity {
         if (changedTab) UiMotion.reveal(content, 0.80f, 5, 155);
     }
 
-    private void addPageHeading(int title) {
+    private void addPageHeading(int title, int summaryText) {
         LinearLayout heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setGravity(Gravity.TOP);
+        heading.setBaselineAligned(false);
+        heading.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable background = rounded(sidebarColor, 14);
+        background.setStroke(dp(1), (muted & 0x00ffffff) | 0x30000000);
+        heading.setBackground(background);
+
         ImageView icon = new ImageView(this);
         icon.setImageResource(page.icon);
         icon.setImageTintList(ColorStateList.valueOf(accent));
-        icon.setBackground(rounded(selection, 11));
+        icon.setBackground(rounded(selection, 10));
         icon.setPadding(dp(8), dp(8), dp(8), dp(8));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         heading.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-        TextView caption = label(title, 28, textColor, true);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        TextView caption = label(title, 25, textColor, true);
         caption.setAccessibilityHeading(true);
-        LinearLayout.LayoutParams labelLayout = new LinearLayout.LayoutParams(0, -2, 1);
-        labelLayout.setMarginStart(dp(12));
-        heading.addView(caption, labelLayout);
+        copy.addView(caption);
+        TextView summary = description(summaryText);
+        LinearLayout.LayoutParams summaryLayout = new LinearLayout.LayoutParams(-1, -2);
+        summaryLayout.topMargin = dp(3);
+        copy.addView(summary, summaryLayout);
+        LinearLayout.LayoutParams copyLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        copyLayout.setMarginStart(dp(12));
+        heading.addView(copy, copyLayout);
         addRow(heading, 0);
     }
 
+    private TextView description(int text) {
+        TextView view = label(text, 14, muted, false);
+        view.setLineSpacing(dp(3), 1f);
+        return view;
+    }
+
+    private void addSection(int title, int top) {
+        TextView heading = label(title, 16, accent, true);
+        heading.setAccessibilityHeading(true);
+        addRow(heading, top);
+    }
+
+    private void addNote(int text, int top) {
+        TextView note = description(text);
+        note.setBackground(rounded(sidebarColor, 10));
+        note.setPadding(dp(12), dp(8), dp(12), dp(8));
+        addRow(note, top);
+    }
+
     private void createOverlayPage() {
-        addPageHeading(R.string.meters_title);
-        addText(R.string.setup_intro, 14, muted, false, 4);
+        addPageHeading(R.string.overlay_page, R.string.setup_intro);
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
-        addText(R.string.preview_section, 16, accent, true, 20);
+        addSection(R.string.preview_section, 20);
         LinearLayout previews = new LinearLayout(this);
-        previews.setOrientation(LinearLayout.VERTICAL);
-        previews.setPadding(dp(8), dp(8), dp(8), dp(8));
-        previews.setBackground(rounded(sidebarColor, 14));
+        boolean sideBySide = getResources().getConfiguration().screenWidthDp >= 760;
+        previews.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        previews.setBaselineAligned(false);
+        Runnable volumePreview = addPreview(previews, R.string.preview_volume, false, 15, 0.53f);
+        Runnable brightnessPreview = addPreview(previews, R.string.preview_brightness, true, 20, 0.65f);
         addRow(previews, 8);
-        Runnable volumePreview = addPreview(previews, false, 15, 0.53f);
-        Runnable brightnessPreview = addPreview(previews, true, 20, 0.65f);
 
-        addText(R.string.appearance_section, 16, accent, true, 20);
+        addSection(R.string.appearance_section, 20);
         Button batteryIcon = createControl();
         batteryIcon.setText(R.string.overlay_battery_icon);
         batteryIcon.setOnClickListener(view -> showBatteryIconOptions(() -> {
@@ -364,7 +395,7 @@ public final class SetupActivity extends Activity {
         addDuration(appearance, R.string.display_time, OverlaySettings.DISPLAY_TIME,
                 OverlaySettings.DEFAULT_DISPLAY_TIME, 250, 10000);
 
-        addText(R.string.meters_animation, 16, accent, true, 20);
+        addSection(R.string.meters_animation, 20);
         Switch slide = addToggle(R.string.slide_animation, OverlaySettings.SLIDE);
         TileGrid animation = new TileGrid();
         Button enter = addDuration(animation, R.string.slide_in_time, OverlaySettings.SLIDE_IN,
@@ -379,7 +410,7 @@ public final class SetupActivity extends Activity {
             exit.setEnabled(checked);
         });
 
-        addText(R.string.shortcuts_section, 16, accent, true, 20);
+        addSection(R.string.shortcuts_section, 20);
         addText(R.string.binding_hint, 14, muted, false, 4);
         TileGrid bindings = new TileGrid();
         bindTile(addTile(bindings), Binding.VOLUME_DOWN);
@@ -390,7 +421,7 @@ public final class SetupActivity extends Activity {
         addToggle(R.string.block_meter_starter, OverlaySettings.BLOCK_METER_STARTER, true);
         addText(R.string.block_meter_starter_hint, 13, muted, false, 6);
         if ("Retroid Pocket 6".equals(Build.MODEL)) {
-            addText(R.string.digital_triggers_hint, 13, muted, false, 6);
+            addNote(R.string.digital_triggers_hint, 6);
         }
         Switch repeat = addToggle(R.string.hold_to_repeat, OverlaySettings.REPEAT);
         TileGrid timing = new TileGrid();
@@ -410,12 +441,10 @@ public final class SetupActivity extends Activity {
     }
 
     private void createPerfModePage() {
-        addPageHeading(R.string.perf_mode_page);
-        if (!PerformanceProfiles.supported()) {
-            addText(R.string.navigation_mode_unavailable, 14, muted, false, 4);
-            return;
-        }
-        addText(R.string.perf_mode_description, 14, muted, false, 4);
+        boolean supported = PerformanceProfiles.supported();
+        addPageHeading(R.string.perf_mode_page,
+                supported ? R.string.perf_mode_description : R.string.navigation_mode_unavailable);
+        if (!supported) return;
         permissionsPrompt = createControl();
         permissionsPrompt.setText(R.string.perf_mode_permission);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
@@ -427,7 +456,7 @@ public final class SetupActivity extends Activity {
 
         List<String> apps = new ArrayList<>(PerformanceProfiles.packages(settings));
         apps.sort(Comparator.comparing(this::profileAppLabel, String.CASE_INSENSITIVE_ORDER));
-        if (apps.isEmpty()) addText(R.string.perf_mode_no_profiles, 14, muted, false, 12);
+        if (apps.isEmpty()) addNote(R.string.perf_mode_no_profiles, 12);
         for (String app : apps) addProfileRow(app);
     }
 
@@ -577,8 +606,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void createPerformancePage() {
-        addPageHeading(R.string.performance_page);
-        addText(R.string.performance_intro, 14, muted, false, 4);
+        addPageHeading(R.string.performance_page, R.string.performance_intro);
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
@@ -613,8 +641,7 @@ public final class SetupActivity extends Activity {
 
         addText(R.string.performance_preview, 13, muted, true, 12);
         HorizontalScrollView previewFrame = new HorizontalScrollView(this);
-        TextView preview = new TextView(this);
-        PerformanceHud.setup(preview);
+        PerformanceHud.Panel preview = new PerformanceHud.Panel(this);
         preview.setPadding(dp(10), dp(6), dp(10), dp(6));
         previewFrame.addView(preview, new FrameLayout.LayoutParams(-2, -2));
         addRow(previewFrame, 5);
@@ -635,55 +662,60 @@ public final class SetupActivity extends Activity {
         addRow(dashboard, 12);
         LinearLayout controls = performancePanel();
         LinearLayout status = performancePanel();
+        LinearLayout hudSettings = createHudSettingsPanel();
         if (wide) {
-            addEqual(dashboard, controls);
+            LinearLayout editor = new LinearLayout(this);
+            editor.setOrientation(LinearLayout.VERTICAL);
+            editor.addView(controls);
+            addHudPanelBelow(editor, hudSettings);
+            addEqual(dashboard, editor);
             addEqual(dashboard, status);
         } else {
             dashboard.addView(controls);
-            LinearLayout.LayoutParams statusLayout = new LinearLayout.LayoutParams(-1, -2);
-            statusLayout.topMargin = dp(8);
-            dashboard.addView(status, statusLayout);
+            addHudPanelBelow(dashboard, status);
+            addHudPanelBelow(dashboard, hudSettings);
         }
 
-        controls.addView(label(R.string.performance_metrics_section, 15, textColor, true));
-        LinearLayout appearance = new LinearLayout(this);
-        addEqual(appearance, performanceOption(R.string.performance_background, () -> showPerformanceSlider(true)));
-        addEqual(appearance, performanceOption(R.string.performance_scale, () -> showPerformanceSlider(false)));
-        LinearLayout.LayoutParams appearanceLayout = new LinearLayout.LayoutParams(-1, -2);
-        appearanceLayout.topMargin = dp(6);
-        controls.addView(appearance, appearanceLayout);
-        LinearLayout arrangement = new LinearLayout(this);
-        addEqual(arrangement, performanceOption(R.string.performance_order, this::showPerformanceOrder));
-        addEqual(arrangement, performanceOption(R.string.performance_position, this::showPerformancePosition));
-        LinearLayout.LayoutParams arrangementLayout = new LinearLayout.LayoutParams(-1, -2);
-        arrangementLayout.topMargin = dp(6);
-        controls.addView(arrangement, arrangementLayout);
+        TextView metricsHeading = label(R.string.performance_metrics_section, 15, textColor, true);
+        metricsHeading.setAccessibilityHeading(true);
+        controls.addView(metricsHeading);
 
         int selected = settings.getInt(OverlaySettings.PERFORMANCE_METRICS, PerformanceMetric.DEFAULT);
         LinearLayout row = null;
         int index = 0;
         PerformanceMetric[] metricOptions = {
-                PerformanceMetric.FPS, PerformanceMetric.REFRESH_RATE,
-                PerformanceMetric.CPU, PerformanceMetric.GPU,
-                PerformanceMetric.MEMORY, PerformanceMetric.FAN, PerformanceMetric.BATTERY
+                PerformanceMetric.FPS, PerformanceMetric.CPU,
+                PerformanceMetric.MEMORY, PerformanceMetric.GPU,
+                PerformanceMetric.BATTERY, PerformanceMetric.FAN,
+                PerformanceMetric.REFRESH_RATE
         };
         for (PerformanceMetric metric : metricOptions) {
             if (index++ % 2 == 0) {
                 row = new LinearLayout(this);
                 row.setBaselineAligned(false);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                controls.addView(row);
+                LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
+                rowLayout.topMargin = dp(5);
+                controls.addView(row, rowLayout);
             }
-            CheckBox toggle = new CheckBox(this);
-            toggle.setText(metric.title);
+            CheckBox toggle = new AppText.Check(this);
+            int title = metric.title;
+            if (metric == PerformanceMetric.REFRESH_RATE) title = R.string.performance_refresh_toggle;
+            if (metric == PerformanceMetric.FAN) title = R.string.performance_fan_toggle;
+            toggle.setText(title);
+            if (metric == PerformanceMetric.REFRESH_RATE) toggle.setContentDescription(getText(metric.title));
             toggle.setTextColor(textColor);
             toggle.setTextSize(12);
+            toggle.setPaddingRelative(0, toggle.getPaddingTop(), 0, toggle.getPaddingBottom());
             toggle.setMinHeight(dp(34));
             toggle.setMinimumHeight(dp(34));
             toggle.setChecked(metric == PerformanceMetric.BATTERY
                     ? (selected & PerformanceMetric.BATTERY_MASK) != 0 : metric.selected(selected));
             LinearLayout option = new LinearLayout(this);
             option.setGravity(Gravity.CENTER_VERTICAL);
+            option.setPaddingRelative(dp(2), 0, dp(2), 0);
+            option.setMinimumHeight(dp(42));
+            option.setBackground(rounded(surface, 10));
             option.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
             if (metric == PerformanceMetric.CPU || metric == PerformanceMetric.GPU) {
                 PerformanceMetric temperature = metric == PerformanceMetric.CPU
@@ -699,7 +731,7 @@ public final class SetupActivity extends Activity {
             } else if (metric == PerformanceMetric.FAN) {
                 addPerformanceGear(option, R.string.performance_fan_format, this::showFanFormat);
             }
-            addEqual(row, option);
+            addActionItem(row, option);
             toggles.put(metric, toggle);
             toggle.setOnCheckedChangeListener((button, checked) -> {
                 int mask = settings.getInt(OverlaySettings.PERFORMANCE_METRICS, PerformanceMetric.DEFAULT);
@@ -722,13 +754,47 @@ public final class SetupActivity extends Activity {
         }
         createStatusCards(status, preview);
 
-        addText(R.string.performance_drag_hint, 13, muted, false, 10);
-        addText(R.string.shortcuts_section, 16, accent, true, 16);
+        addNote(R.string.performance_drag_hint, 10);
+        addSection(R.string.shortcuts_section, 16);
         TileGrid shortcuts = new TileGrid();
         bindTile(addTile(shortcuts), Binding.PERFORMANCE);
         bindTile(addTile(shortcuts), Binding.PERFORMANCE_CYCLE);
         refreshBindings();
         addText(R.string.performance_shortcut_hint, 13, muted, false, 4);
+    }
+
+    private LinearLayout createHudSettingsPanel() {
+        LinearLayout panel = performancePanel();
+        TextView heading = label(R.string.performance_hud_settings, 15, textColor, true);
+        heading.setAccessibilityHeading(true);
+        panel.addView(heading);
+        addHudOptions(panel, performanceOption(R.string.performance_background, () -> showPerformanceSlider(true)),
+                performanceOption(R.string.performance_scale, () -> showPerformanceSlider(false)));
+        addHudOptions(panel, performanceOption(R.string.performance_order, this::showPerformanceOrder),
+                performanceOption(R.string.performance_position, this::showPerformancePosition));
+        addHudOptions(panel, performanceOption(R.string.performance_temperature_decimals,
+                        () -> showDecimalPlaces(R.string.performance_temperature_decimals,
+                                OverlaySettings.PERFORMANCE_TEMPERATURE_DECIMALS)),
+                performanceOption(R.string.performance_ram_decimals,
+                        () -> showDecimalPlaces(R.string.performance_ram_decimals,
+                                OverlaySettings.PERFORMANCE_RAM_DECIMALS)));
+        return panel;
+    }
+
+    private void addHudOptions(LinearLayout panel, View left, View right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setBaselineAligned(false);
+        addActionItem(row, left);
+        addActionItem(row, right);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.topMargin = dp(6);
+        panel.addView(row, layout);
+    }
+
+    private void addHudPanelBelow(LinearLayout column, View panel) {
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.topMargin = dp(10);
+        column.addView(panel, layout);
     }
 
     private Button performanceButton(int title) {
@@ -770,10 +836,8 @@ public final class SetupActivity extends Activity {
         gear.setContentDescription(getText(title));
         gear.setBackground(controlBackground(true));
         gear.setOnClickListener(view -> onClick.run());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));
-        params.setMarginStart(dp(4));
-        params.topMargin = dp(3);
-        params.bottomMargin = dp(3);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(38), dp(38));
+        params.setMarginStart(dp(2));
         row.addView(gear, params);
     }
 
@@ -844,6 +908,17 @@ public final class SetupActivity extends Activity {
                 choice -> settings.edit().putInt(OverlaySettings.PERFORMANCE_RAM_FORMAT, formats[choice]).apply());
     }
 
+    private void showDecimalPlaces(int title, String key) {
+        int stored = settings.getInt(key, -1);
+        int selected = stored >= 0 && stored <= 2 ? stored + 1 : 0;
+        showPerformanceChoice(title, R.array.performance_decimal_places, selected, choice -> {
+            SharedPreferences.Editor edit = settings.edit();
+            if (choice == 0) edit.remove(key);
+            else edit.putInt(key, choice - 1);
+            edit.apply();
+        });
+    }
+
     private void showFanFormat() {
         showPerformanceChoice(R.string.performance_fan_format, R.array.performance_fan_formats,
                 OverlaySettings.fanFormat(settings),
@@ -882,7 +957,7 @@ public final class SetupActivity extends Activity {
         return dialog;
     }
 
-    private void createStatusCards(LinearLayout panel, TextView preview) {
+    private void createStatusCards(LinearLayout panel, PerformanceHud.Panel preview) {
         panel.addView(label(R.string.performance_live_status, 15, textColor, true));
         EnumMap<PerformanceMetric, TextView> values = new EnumMap<>(PerformanceMetric.class);
         PerformanceMetric[] displayed = {
@@ -929,7 +1004,7 @@ public final class SetupActivity extends Activity {
         tile.setPadding(dp(separateTile ? 9 : 0), dp(5), dp(separateTile ? 9 : 0), dp(5));
         if (separateTile) tile.setBackground(rounded(background, 8));
         tile.addView(label(title, 12, separateTile ? PerformanceHud.color(metric, darkTheme) : muted, true));
-        TextView value = new TextView(this);
+        TextView value = new AppText.Label(this);
         value.setText("—");
         value.setTextColor(textColor);
         value.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -949,8 +1024,8 @@ public final class SetupActivity extends Activity {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView caption = label(R.string.performance_preview, 13, muted, true);
         heading.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView value = new TextView(this);
-        value.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView value = new AppText.Label(this);
+        value.setTypeface(getResources().getFont(R.font.inter), Typeface.BOLD);
         value.setTextSize(15);
         value.setTextColor(accent);
         value.setPadding(dp(10), dp(5), dp(10), dp(5));
@@ -964,8 +1039,7 @@ public final class SetupActivity extends Activity {
         LinearLayout.LayoutParams sampleLayout = new LinearLayout.LayoutParams(-1, -2);
         sampleLayout.topMargin = dp(10);
         options.addView(sample, sampleLayout);
-        TextView preview = new TextView(this);
-        PerformanceHud.setup(preview);
+        PerformanceHud.Panel preview = new PerformanceHud.Panel(this);
         preview.setPadding(dp(10), dp(6), dp(10), dp(6));
         sample.addView(preview, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
@@ -1018,7 +1092,7 @@ public final class SetupActivity extends Activity {
     }
 
     private TextView percentLabel(int percent) {
-        TextView text = new TextView(this);
+        TextView text = new AppText.Label(this);
         text.setTextSize(12);
         text.setTextColor(muted);
         text.setText(getString(R.string.performance_percent, percent));
@@ -1061,7 +1135,7 @@ public final class SetupActivity extends Activity {
             PerformanceGroup group = groups.get(i);
             row.setBackground(rounded(background, 8));
             row.setPadding(dp(8), dp(2), dp(4), dp(2));
-            TextView number = new TextView(this);
+            TextView number = new AppText.Label(this);
             number.setText(Integer.toString(i + 1));
             number.setTextSize(12);
             number.setGravity(Gravity.CENTER);
@@ -1093,7 +1167,7 @@ public final class SetupActivity extends Activity {
                 row.addView(arrow, arrowLayout);
             }
             LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-            rowLayout.topMargin = dp(5);
+            rowLayout.topMargin = dp(7);
             rows.addView(row, rowLayout);
         }
     }
@@ -1225,7 +1299,7 @@ public final class SetupActivity extends Activity {
 
     private void editPresetName(int title, int confirm, int success, String initialName,
             java.util.function.Predicate<String> store, Runnable onChanged) {
-        EditText name = new EditText(this);
+        EditText name = new AppText.Field(this);
         name.setSingleLine();
         name.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         name.setHint(R.string.preset_name_hint);
@@ -1328,8 +1402,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void createRemapPage() {
-        addPageHeading(R.string.remap_page);
-        addText(R.string.remap_hint, 14, muted, false, 4);
+        addPageHeading(R.string.remap_page, R.string.remap_hint);
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
@@ -1358,7 +1431,7 @@ public final class SetupActivity extends Activity {
             refreshPhysicalRemapArtwork();
         });
         addRow(caps, 12);
-        addText(R.string.remap_swapped_caps_hint, 13, muted, false, 4);
+        addRow(description(R.string.remap_swapped_caps_hint), 4);
         Button color = createControl();
         configureChoice(color, R.string.remap_color, OverlaySettings.REMAP_COLOR, 3,
                 new int[]{0, 1, 2, 3, 4}, getResources().getStringArray(R.array.rp6_colors), showColor);
@@ -1406,7 +1479,7 @@ public final class SetupActivity extends Activity {
         diagramScroll.addView(diagram, new FrameLayout.LayoutParams(-2, -2));
         addRow(diagramScroll, 12);
 
-        addText(R.string.remap_rear_view, 16, accent, true, 16);
+        addSection(R.string.remap_rear_view, 16);
         ImageView rear = new ImageView(this);
         rear.setImageResource(R.drawable.rp6_rear);
         remapRearView = rear;
@@ -1423,7 +1496,7 @@ public final class SetupActivity extends Activity {
         rearButtons.add(createOutputButton(ControllerRemap.Source.M2));
         rearButtons.add(createOutputButton(ControllerRemap.Source.M1));
         addHomeAndBackControls();
-        addText(R.string.shortcuts_section, 16, accent, true, 20);
+        addSection(R.string.shortcuts_section, 20);
         TileGrid shortcuts = new TileGrid();
         bindTile(addTile(shortcuts), Binding.VOLUME_DOWN);
         bindTile(addTile(shortcuts), Binding.VOLUME_UP);
@@ -1537,13 +1610,10 @@ public final class SetupActivity extends Activity {
     }
 
     private void createDisplayColorPage() {
-        addPageHeading(R.string.color_page);
-        if (!DisplayColor.supported()) {
-            addText(R.string.color_unavailable, 14, muted, false, 8);
-            return;
-        }
+        boolean supported = DisplayColor.supported();
+        addPageHeading(R.string.color_page, supported ? R.string.color_intro : R.string.color_unavailable);
+        if (!supported) return;
         if (displayColor == null) displayColor = new DisplayColor();
-        addText(R.string.color_intro, 14, muted, false, 4);
         LinearLayout controls = performancePanel();
         int saturation = pendingSaturation >= 0 ? pendingSaturation
                 : settings.getInt(DisplayColor.SATURATION, DisplayColor.NORMAL_SATURATION);
@@ -1682,12 +1752,10 @@ public final class SetupActivity extends Activity {
     }
 
     private void createLightingPage() {
-        addPageHeading(R.string.lighting_page);
-        if (!"Retroid Pocket 6".equals(Build.MODEL)) {
-            addText(R.string.navigation_mode_unavailable, 14, muted, false, 4);
-            return;
-        }
-        addText(R.string.lighting_page_hint, 14, muted, false, 4);
+        boolean supported = "Retroid Pocket 6".equals(Build.MODEL);
+        addPageHeading(R.string.lighting_page,
+                supported ? R.string.lighting_page_hint : R.string.navigation_mode_unavailable);
+        if (!supported) return;
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
@@ -1728,7 +1796,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void addHomeAndBackControls() {
-        addText(R.string.navigation_page, 16, accent, true, 20);
+        addSection(R.string.navigation_page, 20);
         addText(R.string.navigation_intro, 14, muted, false, 4);
         addToggle(R.string.navigation_enable, NavigationShortcuts.ENABLED, false);
         Button controllerHome = createControl();
@@ -1745,7 +1813,7 @@ public final class SetupActivity extends Activity {
             homeProtection = addControl();
             updateHomeProtection();
             homeProtection.setOnClickListener(view -> openRetroidSettings());
-            addText(R.string.navigation_home_protection_hint, 13, muted, false, 6);
+            addNote(R.string.navigation_home_protection_hint, 6);
         }
     }
 
@@ -1840,15 +1908,15 @@ public final class SetupActivity extends Activity {
     }
 
     private void addKeyboardSettings() {
-        addText(R.string.keyboard_name, 16, accent, true, 20);
-        addText(R.string.keyboard_setup, 14, muted, false, 4);
+        addSection(R.string.keyboard_name, 20);
+        addRow(description(R.string.keyboard_setup), 4);
         LinearLayout actions = createActionRow();
         addActionItem(actions, createPageButton(R.string.keyboard_enable,
                 () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))));
         addActionItem(actions, createPageButton(R.string.keyboard_choose,
                 () -> getSystemService(InputMethodManager.class).showInputMethodPicker()));
         addRow(actions, 8);
-        EditText sample = new EditText(this);
+        EditText sample = new AppText.Field(this);
         sample.setHint(R.string.keyboard_try);
         sample.setSingleLine(true);
         sample.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -1856,27 +1924,62 @@ public final class SetupActivity extends Activity {
         sample.setTextColor(textColor);
         sample.setHintTextColor(muted);
         addRow(sample, 8);
+        addSection(R.string.keyboard_controls, 12);
+        LinearLayout shortcuts = createActionRow();
+        LinearLayout typing = performancePanel();
+        addKeyboardShortcut(typing, "D-pad", R.string.keyboard_control_move);
+        addKeyboardShortcut(typing, "A", R.string.keyboard_control_type);
+        addKeyboardShortcut(typing, "B", R.string.keyboard_control_delete);
+        addKeyboardShortcut(typing, "Y", R.string.keyboard_space);
+        addKeyboardShortcut(typing, "Start", R.string.keyboard_enter);
+        addActionItem(shortcuts, typing);
+
+        LinearLayout layout = performancePanel();
+        addKeyboardShortcut(layout, "L1", R.string.keyboard_control_shift);
+        addKeyboardShortcut(layout, "L2", R.string.keyboard_symbols);
+        addKeyboardShortcut(layout, "R1", R.string.keyboard_language);
+        addKeyboardShortcut(layout, "X", R.string.keyboard_control_hide);
+        addActionItem(shortcuts, layout);
+        addRow(shortcuts, 8);
+    }
+
+    private void addKeyboardShortcut(LinearLayout card, String key, int action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(3), 0, dp(3));
+        TextView badge = label(key, 12, accent, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setMinWidth(dp(45));
+        badge.setPadding(dp(5), dp(4), dp(5), dp(4));
+        badge.setBackground(rounded(selection, 7));
+        row.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView name = label(action, 13, textColor, false);
+        name.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0, -2, 1);
+        item.setMarginStart(dp(9));
+        row.addView(name, item);
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void createSettingsPage() {
-        addPageHeading(R.string.settings_page);
-        addText(R.string.settings_intro, 14, muted, false, 4);
-        addText(R.string.permissions_section, 16, accent, true, 20);
+        addPageHeading(R.string.settings_page, R.string.settings_intro);
+        addSection(R.string.permissions_section, 20);
         shortcutPermission = addPermission(R.string.shortcuts_section, R.string.accessibility_detail,
                 R.string.accessibility_open, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         brightnessPermission = addPermission(R.string.brightness_permission, R.string.brightness_detail,
                 R.string.brightness_open, new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
                         Uri.fromParts("package", getPackageName(), null)));
-        addText(R.string.appearance_section, 16, accent, true, 20);
+        addSection(R.string.appearance_section, 20);
         Button theme = createControl();
         addRow(theme, 8);
         configureChoice(theme, R.string.app_theme, OverlaySettings.THEME, OverlaySettings.DARK,
                 new int[]{OverlaySettings.DARK, OverlaySettings.LIGHT, OverlaySettings.MATERIAL_YOU},
                 getResources().getStringArray(R.array.app_themes), this::recreate);
-        addText(R.string.theme_hint, 14, muted, false, 8);
+        addRow(description(R.string.theme_hint), 8);
         addToggle(R.string.interface_animations, OverlaySettings.UI_MOTION, true);
         addKeyboardSettings();
-        addText(R.string.updates_section, 16, accent, true, 20);
+        addSection(R.string.updates_section, 20);
         installPermission = addPermission(R.string.update_install_permission, R.string.update_install_detail,
                 R.string.update_install_allow, installerSettings());
         addPageButton(R.string.update_check, () -> {
@@ -1886,7 +1989,9 @@ public final class SetupActivity extends Activity {
     }
 
     private void createAboutPage() {
-        addPageHeading(R.string.about_page);
+        addPageHeading(R.string.about_page, R.string.about_description);
+        LinearLayout info = performancePanel();
+        info.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout identity = new LinearLayout(this);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView appIcon = new ImageView(this);
@@ -1898,12 +2003,16 @@ public final class SetupActivity extends Activity {
         details.addView(label(R.string.app_name, 20, textColor, true));
         details.addView(label(getString(R.string.about_version, installedPackage().versionName), 13, muted, false));
         identity.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-        addRow(identity, 12);
-        addText(R.string.about_description, 14, muted, false, 8);
-        addText(R.string.about_compatibility, 14, muted, false, 8);
-        addText(R.string.about_license, 14, muted, false, 8);
+        info.addView(identity);
+        TextView compatibility = description(R.string.about_compatibility);
+        compatibility.setPadding(0, dp(10), 0, 0);
+        info.addView(compatibility);
+        TextView license = description(R.string.about_license);
+        license.setPadding(0, dp(5), 0, 0);
+        info.addView(license);
+        addRow(info, 12);
 
-        addText(R.string.updates_section, 16, accent, true, 20);
+        addSection(R.string.updates_section, 20);
         updateStatus = label(R.string.update_idle, 14, muted, false);
         addRow(updateStatus, 4);
         LinearLayout updates = createActionRow();
@@ -1916,7 +2025,7 @@ public final class SetupActivity extends Activity {
 
         addReleaseNotes();
 
-        addText(R.string.about_project, 16, accent, true, 20);
+        addSection(R.string.about_project, 20);
         LinearLayout project = createActionRow();
         addActionItem(project, createPageButton(R.string.about_source, () -> openProjectLink(AppUpdate.PROJECT)));
         addActionItem(project, createPageButton(R.string.about_github_releases,
@@ -1927,7 +2036,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void addReleaseNotes() {
-        addText(R.string.about_releases, 16, accent, true, 20);
+        addSection(R.string.about_releases, 20);
         LinearLayout notes = performancePanel();
         notes.addView(label(R.string.about_build_notes, 15, textColor, true));
         TextView changes = label(R.string.about_build_changes, 14, muted, false);
@@ -2139,10 +2248,10 @@ public final class SetupActivity extends Activity {
         heading.addView(status, new LinearLayout.LayoutParams(-2, -2));
         card.addView(heading);
 
-        TextView description = label(detail, 13, muted, false);
-        description.setPadding(0, dp(4), 0, 0);
-        card.addView(description);
-        Button action = new Button(this);
+        TextView copy = description(detail);
+        copy.setPadding(0, dp(4), 0, 0);
+        card.addView(copy);
+        Button action = new AppText.Action(this);
         action.setText(actionText);
         action.setAllCaps(false);
         action.setOnClickListener(view -> startActivity(intent));
@@ -2263,9 +2372,14 @@ public final class SetupActivity extends Activity {
                 .create());
     }
 
-    private Runnable addPreview(LinearLayout previews, boolean brightness, int steps, float level) {
+    private Runnable addPreview(LinearLayout previews, int title, boolean brightness, int steps, float level) {
+        LinearLayout card = performancePanel();
+        TextView caption = label(title, 13, textColor, true);
+        caption.setAccessibilityHeading(true);
+        card.addView(caption);
         FrameLayout frame = new FrameLayout(this);
-        previews.addView(frame, new LinearLayout.LayoutParams(-1, dp(60)));
+        card.addView(frame, new LinearLayout.LayoutParams(-1, dp(55)));
+        addActionItem(previews, card);
         OverlayView preview = new OverlayView(this);
         preview.applyTheme(settings.getInt(OverlaySettings.THEME, OverlaySettings.DARK));
 
@@ -2301,7 +2415,7 @@ public final class SetupActivity extends Activity {
     }
 
     private Switch createToggle(int title, boolean checked) {
-        Switch toggle = new Switch(this);
+        Switch toggle = new AppText.Toggle(this);
         toggle.setText(title);
         toggle.setTextColor(textColor);
         toggle.setTextSize(15);
@@ -2378,7 +2492,7 @@ public final class SetupActivity extends Activity {
     }
 
     private Button createControl() {
-        Button button = new Button(this);
+        Button button = new AppText.Action(this);
         button.setAllCaps(false);
         button.setTextColor(new ColorStateList(
                 new int[][]{{-android.R.attr.state_enabled}, new int[0]}, new int[]{muted, textColor}));
@@ -2407,7 +2521,7 @@ public final class SetupActivity extends Activity {
         if (value.length() > 0) {
             text.setSpan(new StyleSpan(Typeface.BOLD), valueStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        button.setTypeface(Typeface.DEFAULT);
+        button.setTypeface(getResources().getFont(R.font.inter));
         button.setLineSpacing(dp(3), 1f);
         Drawable chevron = getDrawable(R.drawable.ic_setting_chevron).mutate();
         chevron.setTint(muted);
@@ -2420,7 +2534,7 @@ public final class SetupActivity extends Activity {
         Button button = addTile(grid);
         setChoiceLabel(button, title, getString(R.string.milliseconds, settings.getInt(key, defaultValue)));
         button.setOnClickListener(view -> {
-            EditText field = new EditText(this);
+            EditText field = new AppText.Field(this);
             field.setInputType(InputType.TYPE_CLASS_NUMBER);
             field.setSingleLine(true);
             field.setText(Integer.toString(settings.getInt(key, defaultValue)));
@@ -2605,12 +2719,12 @@ public final class SetupActivity extends Activity {
     }
 
     private TextView label(CharSequence text, int size, int color, boolean bold) {
-        TextView label = new TextView(this);
+        TextView label = new AppText.Label(this);
         label.setText(text);
         label.setTextSize(size);
         label.setTextColor(color);
         if (bold) {
-            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setTypeface(getResources().getFont(R.font.inter), Typeface.BOLD);
         }
         return label;
     }

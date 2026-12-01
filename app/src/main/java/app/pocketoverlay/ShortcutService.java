@@ -386,9 +386,11 @@ public final class ShortcutService extends AccessibilityService {
                 && event.getContentChangeTypes() == AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED) {
             navigation.onWindowChanged(event.getPackageName(), event.getClassName());
         }
-        if (performanceProfiles != null
-                && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            performanceProfiles.refresh();
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (performanceProfiles != null) performanceProfiles.refresh();
+            if (performanceOverlay != null && !android.text.TextUtils.equals(getPackageName(), event.getPackageName())) {
+                performanceOverlay.onWindowChanged();
+            }
         }
     }
 

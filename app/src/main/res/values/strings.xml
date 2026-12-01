@@ -3,7 +3,6 @@
     <string name="app_name">Pocket Plus</string>
     <string name="service_description">Listens for controller shortcuts and sends taps or swipes in Recent apps. The service does not read screen content.</string>
     <string name="overlay_page">Quick Adjust</string>
-    <string name="meters_title">Volume &amp; Brightness</string>
     <string name="meters_animation">Animation</string>
     <string name="navigation_page">Home &amp; Back</string>
     <string name="navigation_intro">Map the physical Home and Back buttons on your Retroid Pocket 6.</string>
@@ -74,7 +73,7 @@
     <string name="navigation_stick_lighting">Stick lighting</string>
     <string name="lighting_page">Lighting</string>
     <string name="lighting_effects">Lighting effects</string>
-    <string name="lighting_page_hint">Choose a color and effect. Changes apply live.</string>
+    <string name="lighting_page_hint">Choose the lights for each stick. Colors and effects update as you adjust them.</string>
     <string name="navigation_lighting_link">Link stick colors</string>
     <string name="navigation_lighting_wheel">Color wheel</string>
     <string name="navigation_lighting_saturation">Color saturation</string>
@@ -116,7 +115,7 @@
     <string name="navigation_cluster_tune_missing">ClusterTune edge handle unavailable. Enable Left-edge profile picker in ClusterTune settings.</string>
     <string name="navigation_quick_settings">Quick Settings</string>
     <string name="performance_page">Performance</string>
-    <string name="performance_intro">Keep live device stats visible while you play.</string>
+    <string name="performance_intro">Choose the stats you want on screen while you play. Save different HUD layouts as presets.</string>
     <string name="performance_display">Display</string>
     <string name="performance_enable">Show performance overlay</string>
     <string name="performance_position">Reset position</string>
@@ -124,6 +123,14 @@
     <string name="performance_preview">Live HUD preview</string>
     <string name="performance_preview_empty">Select a metric to preview the HUD.</string>
     <string name="performance_ram_format">RAM display</string>
+    <string name="performance_ram_decimals">RAM decimals</string>
+    <string name="performance_temperature_decimals">Temp decimals</string>
+    <string-array name="performance_decimal_places">
+        <item>Default</item>
+        <item>0 decimal places</item>
+        <item>1 decimal place</item>
+        <item>2 decimal places</item>
+    </string-array>
     <string-array name="performance_ram_formats">
         <item>Percentage Only</item>
         <item>Used Only</item>
@@ -137,12 +144,13 @@
     </string-array>
     <string name="performance_fan_combined">%1$s %2$s</string>
     <string name="performance_rpm">%1$d RPM</string>
-    <string name="performance_ram_used_gib">%1$.1f GiB</string>
-    <string name="performance_ram_gib">%1$.1f / %2$.1f GiB</string>
+    <string name="performance_ram_used_gib">%1$s GiB</string>
+    <string name="performance_ram_percent">%1$s%%</string>
+    <string name="performance_ram_gib">%1$s / %2$s GiB</string>
     <string name="performance_default">Reset to default</string>
     <string name="performance_battery_fields">Battery readings</string>
     <string name="performance_battery_level">Charge level</string>
-    <string name="performance_fps_graph">Show FPS history graph</string>
+    <string name="performance_fps_graph">Show frame-time graph</string>
     <string name="performance_live_status">Live status</string>
     <string name="performance_background">Background</string>
     <string name="performance_opacity">Background opacity</string>
@@ -164,6 +172,7 @@
     <string name="shortcut_in_use">%1$s is assigned to %2$s. Choose an unused button, or change that binding first.</string>
     <string name="shortcut_combo">%1$s + %2$s</string>
     <string name="performance_metrics_section">Metrics</string>
+    <string name="performance_hud_settings">HUD settings</string>
     <string name="performance_presets">Presets</string>
     <string name="preset_compact">Compact</string>
     <string name="preset_compact_detail">FPS and battery</string>
@@ -172,6 +181,7 @@
     <string name="preset_detailed">Detailed</string>
     <string name="preset_detailed_detail">Gaming stats, temperatures and power</string>
     <string name="metric_fps">FPS</string>
+    <string name="performance_fps_unit">%1$s FPS</string>
     <string name="metric_cpu">CPU</string>
     <string name="metric_gpu">GPU</string>
     <string name="metric_cpu_temperature">CPU temp</string>
@@ -181,8 +191,10 @@
     <string name="metric_power">Battery power</string>
     <string name="metric_memory">RAM</string>
     <string name="metric_refresh">Display refresh rate</string>
-    <string name="performance_degrees">%1$.1f °C</string>
-    <string name="performance_watts">%1$+.2f W</string>
+    <string name="performance_refresh_toggle">Refresh rate</string>
+    <string name="performance_degrees">%1$s °C</string>
+    <string name="performance_watts">%1$.2f W</string>
+    <string name="performance_charging_watts">%1$+.2f W</string>
     <string name="performance_cpu_core">CPU%1$d</string>
     <string name="performance_core_values">" %1$4s  %2$8s"</string>
     <string name="performance_mhz">%1$d MHz</string>
@@ -190,17 +202,20 @@
     <string name="performance_percent">%1$d%%</string>
     <string name="metric_battery_time">Battery time</string>
     <string name="metric_fan">Fan speed</string>
+    <string name="performance_fan_toggle">Fan</string>
     <string name="performance_batt">BAT</string>
     <string name="performance_fan">FAN</string>
-    <string name="performance_charge_time">~%1$dh %2$02dm to full</string>
+    <string name="performance_charge_time">%1$02d:%2$02d to full</string>
     <string name="performance_battery_full">Full</string>
-    <string name="performance_runtime">~%1$dh %2$02dm</string>
+    <string name="performance_runtime">%1$02d:%2$02d</string>
     <string name="settings_page">Settings</string>
-    <string name="settings_intro">Choose an app theme and manage the permissions for controller shortcuts.</string>
+    <string name="settings_intro">Manage permissions, choose a theme, and set up Pocket Keyboard.</string>
     <string name="app_theme">App theme</string>
     <string name="theme_hint">Material You follows your Android colors and light or dark mode. Dynamic colors require Android 12 or later.</string>
-    <string name="setup_intro">Customize the volume and brightness panels and the buttons that control them.</string>
-    <string name="preview_section">Size preview</string>
+    <string name="setup_intro">Set up the volume and brightness overlays, then bind the buttons that open them.</string>
+    <string name="preview_section">Overlay preview</string>
+    <string name="preview_volume">Volume</string>
+    <string name="preview_brightness">Brightness</string>
     <string name="preview_time">10:42</string>
     <string name="appearance_section">Appearance</string>
     <string name="overlay_size">Overlay size</string>
@@ -276,7 +291,7 @@
     <string name="interface_animations">Interface animations</string>
     <string name="about_page">About</string>
     <string name="about_project">Project links</string>
-    <string name="about_description">Pocket Plus adds controller shortcuts, volume and brightness meters, a performance HUD, and quick controls to Android handhelds.</string>
+    <string name="about_description">Check your installed version, compatibility, and release notes.</string>
     <string name="about_compatibility">Requires Android 9 or later. Retroid Pocket 6 firmware provides additional lighting, navigation, and hardware controls.</string>
     <string name="about_license">Open source under the MIT License. Maintained by linxlone666.</string>
     <string name="about_version">Installed version %1$s</string>
@@ -285,7 +300,7 @@
     <string name="about_releases">Release notes</string>
     <string name="about_github_releases">GitHub releases</string>
     <string name="about_build_notes">Changes in this build</string>
-    <string name="about_build_changes">• Added Pocket Keyboard, per-app fan and performance modes, and a recordable controller Home shortcut.\n• Added the Color page, Top grid HUD, an FPS history graph, and named HUD and remap presets.\n• Updated Quick actions, Recents navigation, and RP6 button artwork.\n• Added configurable battery readings and charging-speed indicators.</string>
+    <string name="about_build_changes">• Added Pocket Keyboard, per-app fan and performance modes, and a recordable controller Home shortcut.\n• Added the Color page, Top grid HUD, a frame-time graph, and named HUD and remap presets.\n• Updated Quick actions, Recents navigation, and RP6 button artwork.\n• Added configurable battery readings and charging-speed indicators.</string>
     <string name="about_load_published_notes">Latest GitHub notes</string>
     <string name="about_published_tag">Published release %1$s</string>
     <string name="about_notes_loading">Loading release notes…</string>
@@ -312,7 +327,7 @@
     <string name="remap_page">Button Remap</string>
     <string name="remap_rear_view">Rear buttons · M1 and M2</string>
     <string name="remap_rear_description">Back of the Retroid Pocket 6 showing the M1 and M2 buttons</string>
-    <string name="remap_hint">Tap a button box to choose the input it sends across apps.</string>
+    <string name="remap_hint">Tap a button in the diagram to change the input it sends. Open Gamepad Test to check the result.</string>
     <string name="remap_color">Console color</string>
     <string-array name="rp6_colors">
         <item>Silver</item>
@@ -346,7 +361,13 @@
     <string name="controller_home_clear">Clear binding</string>
     <string name="controller_guide">Guide</string>
     <string name="keyboard_name">Pocket Keyboard</string>
-    <string name="keyboard_setup">Enable Pocket Keyboard in Android, choose it, then try typing below. Use D-pad and A to type. L1 once shifts the next key, twice locks Shift, and a third press turns it off. L2 switches numbers and symbols, R1 switches languages, B deletes, X closes, Y inserts a space, and Start submits.</string>
+    <string name="keyboard_setup">Enable Pocket Keyboard in Android, select it as your input method, then try it below.</string>
+    <string name="keyboard_controls">Keyboard controls</string>
+    <string name="keyboard_control_move">Move between keys</string>
+    <string name="keyboard_control_type">Type the selected key. Hold for its number hint.</string>
+    <string name="keyboard_control_delete">Delete. Hold to repeat.</string>
+    <string name="keyboard_control_shift">Shift. Press twice to lock and again to unlock.</string>
+    <string name="keyboard_control_hide">Hide the keyboard</string>
     <string name="keyboard_enable">Enable keyboard</string>
     <string name="keyboard_choose">Choose keyboard</string>
     <string name="keyboard_try">Try the keyboard</string>
@@ -358,11 +379,11 @@
     <string name="keyboard_space">Space</string>
     <string name="keyboard_delete">Delete</string>
     <string name="keyboard_enter">Enter</string>
-    <string name="keyboard_hide">Hide keyboard</string>
+    <string name="keyboard_hide_feedback">X · Hide keyboard</string>
     <string name="perf_mode_page">Perf Mode</string>
-    <string name="perf_mode_description">Set performance and fan modes for individual apps. Pocket Plus restores your previous settings when you leave.</string>
+    <string name="perf_mode_description">Set performance and fan modes for each app. Your previous modes return when you leave the app.</string>
     <string name="perf_mode_add">+ Add application</string>
-    <string name="perf_mode_no_profiles">No app profiles yet</string>
+    <string name="perf_mode_no_profiles">Add an application to set its performance and fan modes.</string>
     <string name="perf_mode_no_apps">Every launchable app already has a profile.</string>
     <string name="perf_mode_remove">Remove</string>
     <string name="perf_mode_system">System</string>
@@ -373,7 +394,7 @@
     <string name="performance_temperature">Temperature</string>
     <string name="performance_component_values">%1$s\u2003%2$s</string>
     <string name="color_page">Color</string>
-    <string name="color_intro">Adjust display colors across apps and games.</string>
+    <string name="color_intro">Adjust saturation and warmth across apps and games. Use the color strip to compare changes.</string>
     <string name="color_unavailable">Display color controls are available on stock Retroid Pocket 6 firmware.</string>
     <string name="color_saturation">Saturation</string>
     <string name="color_temperature">Color temperature</string>

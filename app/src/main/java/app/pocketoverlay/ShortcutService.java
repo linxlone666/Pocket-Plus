@@ -2,6 +2,8 @@ package app.pocketoverlay;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -75,8 +77,16 @@ public final class ShortcutService extends AccessibilityService {
     private SharedPreferences settings;
     private PerformanceOverlay performanceOverlay;
     private PerformanceProfiles performanceProfiles;
+    private AppDisplayDensity appDensity;
+    private final BroadcastReceiver profileScreenChanges = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (appDensity != null) appDensity.refresh();
+        }
+    };
     private final SharedPreferences.OnSharedPreferenceChangeListener profileChanges = (preferences, key) -> {
         if (PerformanceProfiles.isProfileKey(key)) performanceProfiles.profilesChanged();
+        if (key != null && key.startsWith(AppDisplayDensity.PREFIX) && appDensity != null) appDensity.updateProfiles();
     };
     private NavigationShortcuts navigation;
     private ControllerRemap controllerRemap;
@@ -96,6 +106,15 @@ public final class ShortcutService extends AccessibilityService {
             performanceProfiles = new PerformanceProfiles(this, settings);
             settings.registerOnSharedPreferenceChangeListener(profileChanges);
             performanceProfiles.refresh();
+        }
+        if (appDensity == null && PerformanceProfiles.supported()) {
+            AppDisplayDensity.migrate(this, settings);
+            appDensity = new AppDisplayDensity(this, settings);
+            IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            screen.addAction(Intent.ACTION_SCREEN_ON);
+            screen.addAction(Intent.ACTION_USER_PRESENT);
+            registerReceiver(profileScreenChanges, screen);
+            appDensity.refresh();
         }
         if (controllerRemap == null) controllerRemap = ControllerRemap.acquire(this, settings);
         if (navigation != null) {
@@ -388,6 +407,7 @@ public final class ShortcutService extends AccessibilityService {
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (performanceProfiles != null) performanceProfiles.refresh();
+            if (appDensity != null) appDensity.refresh();
             if (performanceOverlay != null && !android.text.TextUtils.equals(getPackageName(), event.getPackageName())) {
                 performanceOverlay.onWindowChanged();
             }
@@ -407,6 +427,11 @@ public final class ShortcutService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (appDensity != null) {
+            unregisterReceiver(profileScreenChanges);
+            appDensity.close();
+            appDensity = null;
+        }
         if (performanceProfiles != null) {
             settings.unregisterOnSharedPreferenceChangeListener(profileChanges);
             performanceProfiles.close();

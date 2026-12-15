@@ -97,7 +97,7 @@ final class PerformanceProfiles {
 
     static boolean hasProfile(SharedPreferences settings, String app) {
         return settings.contains(PROFILE + app) || settings.contains(PREFIX + app)
-                || settings.contains(FAN_PREFIX + app);
+                || settings.contains(FAN_PREFIX + app) || settings.contains(AppDisplayDensity.PREFIX + app);
     }
 
     static void add(SharedPreferences settings, String app) {
@@ -105,7 +105,8 @@ final class PerformanceProfiles {
     }
 
     static void remove(SharedPreferences settings, String app) {
-        settings.edit().remove(PROFILE + app).remove(PREFIX + app).remove(FAN_PREFIX + app).apply();
+        settings.edit().remove(PROFILE + app).remove(PREFIX + app).remove(FAN_PREFIX + app)
+                .remove(AppDisplayDensity.PREFIX + app).apply();
     }
 
     static Set<String> packages(SharedPreferences settings) {
@@ -114,6 +115,9 @@ final class PerformanceProfiles {
             if (key.startsWith(PROFILE)) packages.add(key.substring(PROFILE.length()));
             else if (key.startsWith(PREFIX)) packages.add(key.substring(PREFIX.length()));
             else if (key.startsWith(FAN_PREFIX)) packages.add(key.substring(FAN_PREFIX.length()));
+            else if (key.startsWith(AppDisplayDensity.PREFIX)) {
+                packages.add(key.substring(AppDisplayDensity.PREFIX.length()));
+            }
         }
         return packages;
     }

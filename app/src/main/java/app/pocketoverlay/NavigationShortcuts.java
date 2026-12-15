@@ -12,17 +12,19 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
-import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -53,8 +55,7 @@ final class NavigationShortcuts {
         MUTE(R.string.navigation_mute),
         PERFORMANCE(R.string.performance_shortcut),
         CYCLE_LAYOUT(R.string.performance_cycle_shortcut),
-        QUICK_SETTINGS(R.string.navigation_quick_settings),
-        CLUSTER_TUNE(R.string.navigation_cluster_tune);
+        QUICK_SETTINGS(R.string.navigation_quick_settings);
 
         final int label;
 
@@ -77,7 +78,6 @@ final class NavigationShortcuts {
     private final Gesture home = new Gesture();
     private final Gesture back = new Gesture();
     private final WindowManager windows;
-    private final ClusterTuneControls clusterTuneControls;
     private final Runnable openRecentsPanel = this::openRecentsPanel;
     private final Set<Integer> consumedPanelKeys = new HashSet<>();
     private NavigationPanel panel;
@@ -96,7 +96,6 @@ final class NavigationShortcuts {
     private final Runnable saveFanSpeed = this::saveFanSpeed;
     private boolean sendingGesture;
     private boolean openingRecent;
-    private Object clusterTuneRequest;
     private long recentGestureEndedAt;
     private long recentOverviewReadyAt;
     private long recentTouchReadyAt;
@@ -137,8 +136,6 @@ final class NavigationShortcuts {
         if ("Retroid Pocket 6".equals(Build.MODEL)) {
             lighting = StickLighting.acquire(service, settings, handler);
         }
-        clusterTuneControls = new ClusterTuneControls(handler, this::screenSize,
-                () -> ready() && panel == null, (x, y) -> gesture(x, y, x, y, 45));
     }
 
     void onWindowChanged(CharSequence packageName, CharSequence className) {
@@ -205,10 +202,6 @@ final class NavigationShortcuts {
             }
             return true;
         }
-        if (event.getAction() == KeyEvent.ACTION_DOWN && clusterTuneControls.handleKey(key, isBack)) {
-            consumedPanelKeys.add(key);
-            return true;
-        }
         if ((panel != null || recentsPanelPending) && handlePanelKey(event, isHome, isBack)) {
             consumedPanelKeys.add(key);
             return true;
@@ -239,8 +232,6 @@ final class NavigationShortcuts {
     }
 
     void clear() {
-        clusterTuneRequest = null;
-        clusterTuneControls.stop();
         home.reset();
         back.reset();
         closePanel();
@@ -315,7 +306,6 @@ final class NavigationShortcuts {
         if (!ready()) {
             return;
         }
-        clusterTuneRequest = null;
         switch (action) {
             case HOME:
                 openHome();
@@ -346,48 +336,9 @@ final class NavigationShortcuts {
             case QUICK_SETTINGS:
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS);
                 break;
-            case CLUSTER_TUNE:
-                openClusterTune();
-                break;
             case NONE:
                 break;
         }
-    }
-
-    private void openClusterTune() {
-        Intent directPicker = new Intent("app.pocketoverlay.clustertune.OPEN_PROFILE_PICKER")
-                .setPackage("app.pocketoverlay.clustertune")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            service.startActivity(directPicker);
-            return;
-        } catch (ActivityNotFoundException | SecurityException ignored) {
-            // Official ClusterTune exposes its picker through the edge handle.
-        }
-
-        Object request = new Object();
-        clusterTuneRequest = request;
-        Point display = screenSize();
-        new Thread(() -> {
-            Rect handle = ClusterTuneShortcut.findHandle();
-            handler.post(() -> {
-                if (clusterTuneRequest != request || !ready() || panel != null || !display.equals(screenSize())) {
-                    return;
-                }
-                clusterTuneRequest = null;
-                if (handle == null || !handle.intersect(0, 0, display.x, display.y)
-                        || handle.left > dp(4) || handle.right > dp(40)) {
-                    Toast.makeText(service, R.string.navigation_cluster_tune_missing, Toast.LENGTH_LONG).show();
-                    return;
-                }
-                float y = handle.exactCenterY() / display.y;
-                float x = handle.exactCenterX() / display.x;
-                float end = Math.min(display.x - 1, handle.centerX() + dp(96)) / (float) display.x;
-                if (gesture(x, y, end, y, 180)) {
-                    clusterTuneControls.start(display);
-                }
-            });
-        }, "cluster-tune-handle").start();
     }
 
     private void openHome() {
@@ -442,13 +393,15 @@ final class NavigationShortcuts {
                 break;
             case DEVICE:
                 labels = new int[]{R.string.navigation_fan_mode, R.string.navigation_performance_mode,
-                        R.string.navigation_stick_lighting};
+                        R.string.navigation_stick_lighting, R.string.performance_refresh_toggle};
                 if (lighting != null) lighting.refreshSettings();
                 statuses = new int[]{currentModeLabel(RetroidModePicker.FAN),
                         currentModeLabel(RetroidModePicker.PERFORMANCE),
-                        lighting == null ? 0 : onOffLabel(lighting.isOn())};
+                        lighting == null ? 0 : onOffLabel(lighting.isOn()),
+                        refreshRateLabel()};
                 quickOptionActions = new Runnable[]{() -> showModePicker(RetroidModePicker.FAN),
-                        () -> showModePicker(RetroidModePicker.PERFORMANCE), this::showStickLighting};
+                        () -> showModePicker(RetroidModePicker.PERFORMANCE), this::showStickLighting,
+                        this::toggleRefreshRate};
                 break;
             case TOOLS:
                 labels = new int[]{R.string.navigation_screenshot, R.string.navigation_quick_mute,
@@ -462,10 +415,13 @@ final class NavigationShortcuts {
             default:
                 throw new AssertionError(folder);
         }
-        quick.addStatusChoiceRow(ACTION_KEY_LABELS, labels, statuses, quickOptionActions);
+        int[] shortcuts = folder == QuickFolder.DEVICE
+                ? RIGHT_SHOULDER_ACTION_KEY_LABELS : ACTION_KEY_LABELS;
+        quick.addStatusChoiceRow(shortcuts, labels, statuses, quickOptionActions);
         presentQuickPanel(quick);
         quick.requestFocus();
     }
+
 
     private int onOffLabel(boolean on) {
         return on ? R.string.navigation_quick_on : R.string.navigation_fan_off;
@@ -478,6 +434,23 @@ final class NavigationShortcuts {
             case OverlaySettings.PERFORMANCE_TOP_GRID: return R.string.performance_top_grid;
             default: return R.string.performance_list;
         }
+    }
+
+    private int configuredRefreshRate() {
+        float peak = Settings.System.getFloat(service.getContentResolver(), PEAK_REFRESH_RATE, 0);
+        if (peak > 0 && Float.isFinite(peak)) return Math.round(peak);
+        Display display = service.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        return display == null ? -1 : Math.round(display.getMode().getRefreshRate());
+    }
+
+    private int refreshRateLabel() {
+        if (PerformanceProfiles.supported()) {
+            switch (configuredRefreshRate()) {
+                case 60: return R.string.navigation_refresh_60;
+                case 120: return R.string.navigation_refresh_120;
+            }
+        }
+        return R.string.navigation_mode_unknown;
     }
 
     private int currentMode(RetroidModePicker picker) {
@@ -508,7 +481,7 @@ final class NavigationShortcuts {
             showPanel(content, false);
         } else {
             WindowManager.LayoutParams layout = (WindowManager.LayoutParams) content.getLayoutParams();
-            int width = panelWidth(false);
+            int width = content.quickWidth(panelWidth(false));
             if (layout.width != width) {
                 layout.width = width;
                 windows.updateViewLayout(content, layout);
@@ -522,10 +495,17 @@ final class NavigationShortcuts {
     private static final int[] ACTION_KEY_LABELS = {R.string.navigation_key_a, R.string.navigation_key_x,
             R.string.navigation_key_y, R.string.navigation_key_l1, R.string.navigation_key_r1};
 
+    private static final int[] RIGHT_SHOULDER_ACTION_KEYS = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_R1};
+    private static final int[] RIGHT_SHOULDER_ACTION_KEY_LABELS = {R.string.navigation_key_a, R.string.navigation_key_x,
+            R.string.navigation_key_y, R.string.navigation_key_r1};
+
     private static final int CUSTOM_FAN_MODE = 6;
     private static final int SMART_FAN_MODE = 4;
     private static final String FAN_CURVE_ACTION = "action_fan_temp_control_curve_config";
     private static final String FAN_SPEED_SETTING = "fan_speed";
+    private static final String PEAK_REFRESH_RATE = "peak_refresh_rate";
+    private static final String MIN_REFRESH_RATE = "min_refresh_rate";
 
     private enum RetroidModePicker {
         FAN(R.string.navigation_fan_mode, PerformanceProfiles.Control.FAN),
@@ -559,11 +539,18 @@ final class NavigationShortcuts {
     }
 
     private void updateModePicker(RetroidModePicker picker, int current) {
-        boolean customFan = picker == RetroidModePicker.FAN && current == CUSTOM_FAN_MODE;
+        boolean fan = picker == RetroidModePicker.FAN;
+        boolean customFan = fan && current == CUSTOM_FAN_MODE;
         NavigationPanel choices = quickPanel(picker.title);
+        if (fan && current == SMART_FAN_MODE) {
+            choices.bindShortcut(KeyEvent.KEYCODE_BUTTON_START, choices.addHeaderAction(
+                    R.string.navigation_key_start, R.string.navigation_edit_fan_curve, this::openSmartFanCurve));
+        }
         choices.setBackAction(R.string.navigation_back, this::returnFromQuickPicker);
-        for (int start = 0; start < picker.values.length; start += 3) {
-            int count = Math.min(3, picker.values.length - start);
+        int rowSize = fan && service.getResources().getConfiguration().screenWidthDp >= 460
+                ? picker.values.length : 3;
+        for (int start = 0; start < picker.values.length; start += rowSize) {
+            int count = Math.min(rowSize, picker.values.length - start);
             int[] keys = new int[count];
             int[] labels = new int[count];
             Runnable[] actions = new Runnable[count];
@@ -579,17 +566,13 @@ final class NavigationShortcuts {
             }
             choices.addChoiceRow(keys, labels, actions, selected);
         }
-        if (picker == RetroidModePicker.FAN && current == SMART_FAN_MODE) {
-            choices.addChoiceRow(new int[]{R.string.navigation_key_start},
-                    new int[]{R.string.navigation_edit_fan_curve}, new Runnable[]{this::openSmartFanCurve}, -1);
-        }
         if (customFan) {
             int speed = pendingFanSpeed >= 0 ? pendingFanSpeed : readFanSpeed();
             fanSpeedSlider = choices.addPercentSlider(R.string.navigation_fan_speed,
                     R.string.navigation_fan_speed_value, speed, this::queueFanSpeed);
         }
-        presentQuickPanel(choices);
         modePicker = picker;
+        presentQuickPanel(choices);
         if (fanSpeedSlider != null) {
             fanSpeedSlider.requestFocus();
         } else {
@@ -613,7 +596,7 @@ final class NavigationShortcuts {
     }
 
     private void selectMode(RetroidModePicker picker, int index) {
-        if (applyingMode) {
+        if (applyingMode || picker.values[index] == currentMode(picker)) {
             return;
         }
         if (!Settings.System.canWrite(service)) {
@@ -637,6 +620,46 @@ final class NavigationShortcuts {
                 }
             }, 250);
         }, "retroid-mode").start();
+    }
+
+    private void toggleRefreshRate() {
+        if (!PerformanceProfiles.supported()) {
+            Toast.makeText(service, R.string.navigation_mode_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (applyingMode) return;
+        int target = configuredRefreshRate() > 60 ? 60 : 120;
+        NavigationPanel source = panel;
+        applyingMode = true;
+        new Thread(() -> {
+            boolean saved = setRefreshRate(target);
+            handler.post(() -> {
+                applyingMode = false;
+                if (!saved) {
+                    Toast.makeText(service, R.string.navigation_mode_write_failed, Toast.LENGTH_SHORT).show();
+                }
+                if (panel == source && quickFolder == QuickFolder.DEVICE && modePicker == null && !lightingOpen) {
+                    showQuickFolder(QuickFolder.DEVICE);
+                }
+            });
+        }, "retroid-refresh-rate").start();
+    }
+
+    private boolean setRefreshRate(int rate) {
+        // Update the bounds in order so the minimum never exceeds the maximum.
+        boolean lowerMinimum = Settings.System.getFloat(service.getContentResolver(), MIN_REFRESH_RATE, 0) > rate;
+        String first = lowerMinimum ? MIN_REFRESH_RATE : PEAK_REFRESH_RATE;
+        String second = lowerMinimum ? PEAK_REFRESH_RATE : MIN_REFRESH_RATE;
+        float previous = Settings.System.getFloat(service.getContentResolver(), first, -1);
+        RetroidFirmware firmware = new RetroidFirmware();
+        if (!firmware.writeSystemSetting(service, first, rate)) return false;
+        if (firmware.writeSystemSetting(service, second, rate)) return true;
+        if (Float.isFinite(previous) && previous >= 0) {
+            firmware.query("settings put system " + first + " " + previous);
+        } else {
+            firmware.query("settings delete system " + first);
+        }
+        return false;
     }
 
     private int readFanSpeed() {
@@ -759,7 +782,8 @@ final class NavigationShortcuts {
     }
 
     private int panelWidth(boolean recents) {
-        int preferred = recents ? 448 : lightingOpen ? 485 : 410;
+        // The full Quick Actions width defines the size of four Device tiles.
+        int preferred = recents ? 448 : 485;
         return Math.min(screenSize().x - dp(8) * 2, dp(preferred));
     }
 
@@ -777,7 +801,7 @@ final class NavigationShortcuts {
 
     private void showPanel(NavigationPanel next, boolean recents) {
         int margin = dp(8);
-        int width = panelWidth(recents);
+        int width = recents ? panelWidth(true) : next.quickWidth(panelWidth(false));
         WindowManager.LayoutParams layout = new WindowManager.LayoutParams(width,
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -787,7 +811,9 @@ final class NavigationShortcuts {
         }
         layout.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         layout.y = margin;
-        if (UiMotion.enabled(service)) layout.windowAnimations = R.style.PocketPanelMotion;
+        if (UiMotion.enabled(service)) {
+            layout.windowAnimations = recents ? R.style.PocketPanelMotion : R.style.PocketQuickPanelMotion;
+        }
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             layout.setFitInsetsTypes(WindowInsets.Type.displayCutout());
         }
@@ -795,6 +821,7 @@ final class NavigationShortcuts {
         panel = next;
         recentsPanel = recents;
         next.requestFocus();
+        next.animateEntrance();
     }
 
     private void closeOnOutsideTouch() {
@@ -880,6 +907,7 @@ final class NavigationShortcuts {
             }
         }
         if (lightingOpen) {
+            if (panel.activateShortcut(key, event.getRepeatCount() == 0)) return true;
             if (key == KeyEvent.KEYCODE_BUTTON_A) {
                 if (event.getRepeatCount() == 0) {
                     panel.confirmChoice();
@@ -889,15 +917,11 @@ final class NavigationShortcuts {
             return false;
         }
         if (modePicker != null) {
-            if (modePicker == RetroidModePicker.FAN && key == KeyEvent.KEYCODE_BUTTON_START
-                    && currentMode(modePicker) == SMART_FAN_MODE) {
-                if (event.getRepeatCount() == 0) openSmartFanCurve();
-                return true;
-            }
+            if (panel.activateShortcut(key, event.getRepeatCount() == 0)) return true;
             for (int i = 0; i < modePicker.values.length; i++) {
                 if (key == ACTION_KEYS[i]) {
                     if (event.getRepeatCount() == 0) {
-                        selectMode(modePicker, i);
+                        panel.activateAction(i);
                     }
                     return true;
                 }
@@ -911,10 +935,12 @@ final class NavigationShortcuts {
             return false;
         }
         if (quickOptionActions != null) {
+            int[] shortcuts = quickFolder == QuickFolder.DEVICE
+                    ? RIGHT_SHOULDER_ACTION_KEYS : ACTION_KEYS;
             for (int i = 0; i < quickOptionActions.length; i++) {
-                if (key == ACTION_KEYS[i]) {
+                if (key == shortcuts[i]) {
                     if (event.getRepeatCount() == 0) {
-                        quickOptionActions[i].run();
+                        panel.activateAction(i);
                     }
                     return true;
                 }
@@ -960,6 +986,7 @@ final class NavigationShortcuts {
 
     private void queueRecentInput(RecentInput input) {
         if ((recentsPanel || recentsPanelPending) && !openingRecent) {
+            if (panel != null) panel.pulseAction(input.ordinal());
             recentInputs.addLast(input);
             processRecentInputs();
         }

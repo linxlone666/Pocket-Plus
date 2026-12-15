@@ -67,12 +67,13 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         }
     };
     private Intent battery;
+    private Intent displayedBattery;
     private PerformanceHud.Panel panel;
     private WindowManager.LayoutParams placement;
     private boolean dragging;
     private float dragX;
     private float dragY;
-    private Bundle sampledReadings = Bundle.EMPTY;
+    private Bundle sampledReadings = new Bundle();
     private boolean sampling;
     private long nextStatsSample;
     private long wakeRetryUntil;
@@ -84,6 +85,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         this.settings = settings;
         this.windows = windows;
         readings = new PerformanceReadings(context);
+        readings.clearSnapshot();
         pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScaleBegin(ScaleGestureDetector detector) {
@@ -138,6 +140,15 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
                 placement.windowAnimations = UiMotion.enabled(context) ? R.style.PocketHudMotion : 0;
                 applyPlacement();
             }
+            if (OverlaySettings.PERFORMANCE_METRICS.equals(key)
+                    || OverlaySettings.PERFORMANCE_LAYOUT.equals(key)
+                    || OverlaySettings.PERFORMANCE_RAM_FORMAT.equals(key)
+                    || OverlaySettings.PERFORMANCE_RAM_DECIMALS.equals(key)
+                    || OverlaySettings.PERFORMANCE_TEMPERATURE_DECIMALS.equals(key)
+                    || OverlaySettings.PERFORMANCE_FAN_FORMAT.equals(key)) {
+                sampleGeneration++;
+                nextStatsSample = 0;
+            }
             PerformanceHud.Panel previous = panel;
             refresh();
             if (panel != null && panel == previous && OverlaySettings.PERFORMANCE_LAYOUT.equals(key)) {
@@ -174,9 +185,9 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         boolean graph = showsFrameGraph(metrics);
         if (!graph) {
             frameHistory.clear();
-            if (sampledReadings != Bundle.EMPTY) sampledReadings.remove(FrameTimeHistory.KEY);
+            sampledReadings.remove(FrameTimeHistory.KEY);
         }
-        sampleStats(metrics & PerformanceMetric.SAMPLED, fullList, graph);
+        sampleStats(metrics, fullList, graph);
         if (!dragging) {
             render(metrics);
             updatePlacement();
@@ -248,14 +259,14 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
     }
 
     private void sampleStats(int metrics, boolean fullList, boolean graph) {
-        if (sampling || metrics == 0) {
+        if (sampling) {
             return;
         }
         sampling = true;
         long now = SystemClock.uptimeMillis();
         boolean sampleAll = !graph || now >= nextStatsSample;
         if (sampleAll) nextStatsSample = now + UPDATE_INTERVAL_MS;
-        int requestedMetrics = sampleAll ? metrics : PerformanceStats.FPS;
+        int requestedMetrics = sampleAll ? metrics & PerformanceMetric.SAMPLED : PerformanceStats.FPS;
         int generation = sampleGeneration;
         boolean readFanRpm = OverlaySettings.fanFormat(settings) != OverlaySettings.FAN_PERCENTAGE;
         worker.execute(() -> {
@@ -270,13 +281,18 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
             handler.post(() -> {
                 sampling = false;
                 if (generation != sampleGeneration || panel == null) return;
-                if (graph && showsFrameGraph(selectedMetrics())) {
-                    latest.putFloatArray(FrameTimeHistory.KEY,
-                            frameHistory.update(latest.getLongArray(PerformanceStats.FRAME_PRESENTATIONS)));
+                float[] graphPoints = graph && showsFrameGraph(selectedMetrics())
+                        ? frameHistory.update(latest.getString(PerformanceStats.FRAME_SOURCE),
+                                latest.getLongArray(PerformanceStats.FRAME_PRESENTATIONS))
+                        : null;
+                if (sampleAll) {
+                    latest.remove(PerformanceStats.FRAME_PRESENTATIONS);
+                    latest.remove(PerformanceStats.FRAME_SOURCE);
+                    sampledReadings = latest;
+                    displayedBattery = battery;
+                    readings.snapshot(metrics, displayedBattery, sampledReadings);
                 }
-                latest.remove(PerformanceStats.FRAME_PRESENTATIONS);
-                if (sampleAll) sampledReadings = latest;
-                else sampledReadings.putAll(latest);
+                sampledReadings.putFloatArray(FrameTimeHistory.KEY, graphPoints);
                 if (!dragging) {
                     render(selectedMetrics());
                     updatePlacement();
@@ -291,7 +307,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         if (panel.getPaddingLeft() != paddingX || panel.getPaddingTop() != paddingY) {
             panel.setPadding(paddingX, paddingY, paddingX, paddingY);
         }
-        PerformanceHud.render(panel, settings, readings, battery, sampledReadings, metrics,
+        PerformanceHud.render(panel, settings, readings, displayedBattery, sampledReadings, metrics,
                 settings.getInt(OverlaySettings.PERFORMANCE_LAYOUT, OverlaySettings.PERFORMANCE_LIST),
                 pinched ? gestureScale : hudScale(),
                 settings.getInt(OverlaySettings.PERFORMANCE_OPACITY, OverlaySettings.PERFORMANCE_DEFAULT_OPACITY),
@@ -478,7 +494,9 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
         frameHistory.clear();
         sampleGeneration++;
         nextStatsSample = 0;
-        sampledReadings = Bundle.EMPTY;
+        sampledReadings.clear();
+        displayedBattery = null;
+        readings.clearSnapshot();
     }
 
     void close() {

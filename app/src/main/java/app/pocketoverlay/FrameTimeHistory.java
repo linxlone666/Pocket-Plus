@@ -5,17 +5,22 @@ import java.util.Arrays;
 /** Keeps a fixed-rate graph of peak presentation intervals. */
 final class FrameTimeHistory {
     static final String KEY = "frame_times";
-    static final int LENGTH = 24;
-    private static final long WINDOW_NS = 500_000_000L;
+    static final int LENGTH = 48;
+    private static final long WINDOW_NS = 250_000_000L;
 
     private final float[] history = new float[LENGTH];
+    private String source;
     private int count;
     private long lastPresentation;
     private long window = -1;
     private float peak;
     private float[] snapshot;
 
-    float[] update(long[] presentations) {
+    float[] update(String nextSource, long[] presentations) {
+        if (nextSource == null || !nextSource.equals(source)) {
+            clear();
+            source = nextSource;
+        }
         if (presentations == null) return snapshot;
         boolean changed = false;
         for (int i = 1; i < presentations.length; i++) {
@@ -28,15 +33,19 @@ final class FrameTimeHistory {
                     for (long missed = Math.max(window + 1, next - LENGTH + 1); missed < next; missed++) {
                         append(Float.NaN);
                     }
-                    changed = true;
                 }
                 window = next;
                 peak = 0;
             }
             peak = Math.max(peak, (end - presentations[i - 1]) / 1_000_000f);
             lastPresentation = end;
+            changed = true;
         }
-        if (changed) snapshot = Arrays.copyOf(history, count);
+        if (changed) {
+            int start = Math.max(0, count + 1 - LENGTH);
+            snapshot = Arrays.copyOfRange(history, start, count + 1);
+            snapshot[snapshot.length - 1] = peak;
+        }
         return snapshot;
     }
 
@@ -47,6 +56,7 @@ final class FrameTimeHistory {
     }
 
     void clear() {
+        source = null;
         count = 0;
         lastPresentation = 0;
         window = -1;

@@ -107,7 +107,7 @@ final class PerformanceHud {
         boolean showFrameTimeGraph = PerformanceMetric.FPS.selected(metrics)
                 && settings.getBoolean(OverlaySettings.PERFORMANCE_FPS_GRAPH, false);
         float[] history = showFrameTimeGraph ? sample.getFloatArray(FrameTimeHistory.KEY) : null;
-        int graphColor = grid ? (dark ? 0xffa6df84 : 0xff3d713f) : color(PerformanceMetric.FPS, dark);
+        int graphColor = dark ? 0xffa6df84 : 0xff3d713f;
         FrameTimeGraph graph = showFrameTimeGraph ? new FrameTimeGraph(history, graphColor, grid) : null;
         if (grid) {
             appendGrid(text, context, readings, battery, sample, groups, metrics, dark, fanFormat, graph);
@@ -217,7 +217,7 @@ final class PerformanceHud {
                     } else {
                         appendUsage(text, context, value);
                     }
-                } else if (inline) {
+                } else if (inline && primary != PerformanceMetric.FPS) {
                     text.append(value);
                 } else {
                     appendNumber(text, value);
@@ -299,7 +299,7 @@ final class PerformanceHud {
             case GPU_TEMPERATURE:
             case BATTERY_TEMPERATURE: return readings.temperatureTemplate();
             case BATTERY_TIME: return "00:00";
-            case POWER: return "+00.00 W";
+            case POWER: return "+00.0 W";
             case MEMORY: return readings.ramTemplate();
             case FAN:
                 if (fan == OverlaySettings.FAN_RPM_ONLY) return "0000 RPM";
@@ -463,7 +463,8 @@ final class PerformanceHud {
     }
 
     private static final class FrameTimeGraph extends ReplacementSpan {
-        private static final float SCALE_MILLIS = 50f;
+        private static final float SCALE_MILLIS = 1000f / 15;
+        private static final float TARGET_MILLIS = 1000f / 60;
         private final float[] history;
         private final int color;
         private final boolean wide;
@@ -499,25 +500,39 @@ final class PerformanceHud {
             paint.setColor((previousColor & 0xffffff) | 0x55000000);
             canvas.drawRect(left, bottom, left + width, bottom + Math.max(1, size * .055f), paint);
             if (history != null) {
+                float graphHeight = size * .70f;
+                float reference = bottom - TARGET_MILLIS / SCALE_MILLIS * graphHeight;
+                paint.setColor((previousColor & 0xffffff) | 0x33000000);
+                canvas.drawRect(left, reference, left + width, reference + Math.max(1, size * .04f), paint);
                 line.reset();
                 float step = width / (FrameTimeHistory.LENGTH - 1);
                 float x = left + width - (history.length - 1) * step;
-                boolean connected = false;
-                for (float millis : history) {
-                    if (Float.isFinite(millis)) {
-                        float y = bottom - Math.min(millis, SCALE_MILLIS) / SCALE_MILLIS * size * .70f;
-                        if (connected) line.lineTo(x, y);
-                        else line.moveTo(x, y);
-                        connected = true;
-                    } else {
-                        connected = false;
-                    }
-                    x += step;
-                }
+                float stroke = Math.max(1, size * .075f);
                 paint.setColor(color);
+                boolean connected = false;
+                for (int i = 0; i < history.length; i++, x += step) {
+                    float millis = history[i];
+                    if (!Float.isFinite(millis)) {
+                        connected = false;
+                        continue;
+                    }
+                    float y = bottom - Math.min(millis, SCALE_MILLIS) / SCALE_MILLIS * graphHeight;
+                    if (connected) {
+                        line.lineTo(x, y);
+                    } else {
+                        line.moveTo(x, y);
+                        if (i + 1 == history.length || !Float.isFinite(history[i + 1])) {
+                            canvas.drawCircle(x, y, stroke / 2f, paint);
+                        }
+                    }
+                    connected = true;
+                }
+                Paint.Cap previousCap = paint.getStrokeCap();
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(Math.max(1, size * .075f));
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(stroke);
                 canvas.drawPath(line, paint);
+                paint.setStrokeCap(previousCap);
             }
             paint.setColor(previousColor);
             paint.setStyle(previousStyle);

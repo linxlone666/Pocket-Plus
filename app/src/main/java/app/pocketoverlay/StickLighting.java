@@ -15,6 +15,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -176,25 +177,45 @@ final class StickLighting {
         toggle.setContentDescription(ui.getString(R.string.navigation_stick_lighting));
         toggle.setFocusable(true);
         Runnable refresh = () -> toggle.setChecked(left || right);
-        toggle.setOnCheckedChangeListener((button, checked) -> {
-            if (checked == (left || right)) return;
-            if (!canChange()) {
-                refresh.run();
-                return;
-            }
-            if (checked) {
-                int sides = preferences.getInt(ENABLED_SIDES, 3);
-                left = (sides & 1) != 0;
-                right = (sides & 2) != 0;
-            } else {
-                preferences.edit().putInt(ENABLED_SIDES, (left ? 1 : 0) | (right ? 2 : 0)).apply();
-                left = false;
-                right = false;
-            }
-            changed();
-        });
+        toggle.setOnCheckedChangeListener((button, checked) -> setPower(checked));
         bindControls(toggle, refresh);
         return toggle;
+    }
+
+    private void setPower(boolean on) {
+        if (on == isOn()) return;
+        if (!canChange()) {
+            refreshControls();
+            return;
+        }
+        if (on) {
+            int sides = preferences.getInt(ENABLED_SIDES, 3);
+            left = (sides & 1) != 0;
+            right = (sides & 2) != 0;
+        } else {
+            preferences.edit().putInt(ENABLED_SIDES, (left ? 1 : 0) | (right ? 2 : 0)).apply();
+            left = false;
+            right = false;
+        }
+        changed();
+    }
+
+    private void setStickPower(boolean rightSide, boolean on) {
+        if (!canChange()) {
+            refreshControls();
+            return;
+        }
+        if (rightSide) right = on;
+        else left = on;
+        changed();
+    }
+
+    private static void showPowerState(View tile, boolean on) {
+        tile.setSelected(on);
+        if (Build.VERSION.SDK_INT >= 30) {
+            tile.setStateDescription(tile.getContext().getString(
+                    on ? R.string.navigation_quick_on : R.string.navigation_fan_off));
+        }
     }
 
     LightingColorWheel addControls(NavigationPanel panel, boolean wide) {
@@ -202,8 +223,22 @@ final class StickLighting {
     }
 
     LightingColorWheel addControls(NavigationPanel panel, boolean wide, NavigationPanel effectsPanel) {
-        panel.setHeaderControl(createPowerSwitch(panel.getContext()));
         boolean compact = panel.isCompact();
+        View[] powerTiles;
+        if (compact) {
+            powerTiles = panel.addChoiceRow(
+                    new int[]{R.string.navigation_key_x, R.string.navigation_key_l1, R.string.navigation_key_r1},
+                    new int[]{R.string.navigation_lighting_power, R.string.navigation_lighting_left_color,
+                            R.string.navigation_lighting_right_color},
+                    new Runnable[]{() -> setPower(!isOn()), () -> setStickPower(false, !left),
+                            () -> setStickPower(true, !right)}, -1);
+            panel.bindShortcut(KeyEvent.KEYCODE_BUTTON_X, powerTiles[0]);
+            panel.bindShortcut(KeyEvent.KEYCODE_BUTTON_L1, powerTiles[1]);
+            panel.bindShortcut(KeyEvent.KEYCODE_BUTTON_R1, powerTiles[2]);
+        } else {
+            powerTiles = null;
+            panel.setHeaderControl(createPowerSwitch(panel.getContext()));
+        }
         Context ui = panel.getContext();
         LinearLayout layout = new LinearLayout(ui);
         layout.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -224,7 +259,7 @@ final class StickLighting {
         boolean[] updating = {false};
         LightingColorWheel wheel = new LightingColorWheel(ui, value -> setColor(rightSide[0], value));
         palette.addView(wheel, new LinearLayout.LayoutParams(-1, dp(ui, compact ? (wide ? 122 : 112) : (wide ? 186 : 152))));
-        TextView preview = new AppText.Label(ui);
+        TextView preview = compact ? new TextView(ui) : new AppText.Label(ui);
         preview.setGravity(Gravity.CENTER);
         preview.setTextSize(13);
         LinearLayout.LayoutParams previewLayout = new LinearLayout.LayoutParams(dp(ui, 100), dp(ui, compact ? 20 : 26));
@@ -252,25 +287,13 @@ final class StickLighting {
                 });
         speed.getLayoutParams().height = dp(ui, compact ? 29 : 34);
 
-        Switch[] lights = options.addSwitchRow(
+        Switch[] lights = compact ? null : options.addSwitchRow(
                 new int[]{R.string.navigation_lighting_left, R.string.navigation_lighting_right},
-                new boolean[]{left, right}, checked -> {
-                    if (!updating[0]) {
-                        if (canChange()) {
-                            left = checked;
-                            changed();
-                        } else refreshControls();
-                    }
-                }, checked -> {
-                    if (!updating[0]) {
-                        if (canChange()) {
-                            right = checked;
-                            changed();
-                        } else refreshControls();
-                    }
-                });
-        Switch link = new AppText.Toggle(ui);
-        link.setText(R.string.navigation_lighting_link);
+                new boolean[]{left, right},
+                checked -> { if (!updating[0]) setStickPower(false, checked); },
+                checked -> { if (!updating[0]) setStickPower(true, checked); });
+        Switch link = compact ? new Switch(ui) : new AppText.Toggle(ui);
+        link.setText(compact ? R.string.navigation_lighting_link_short : R.string.navigation_lighting_link);
         link.setTextColor(panel.foregroundColor());
         link.setMinHeight(dp(ui, compact ? 27 : 36));
         options.addView(link, new LinearLayout.LayoutParams(-1, -2));
@@ -297,15 +320,22 @@ final class StickLighting {
         options.addView(targets);
         NavigationPanel targetButtons = panel.controlColumn();
         targets.addView(targetButtons, new LinearLayout.LayoutParams(-1, -2));
-        View[] sides = addChoices(targetButtons,
-                new int[]{R.string.navigation_lighting_left_color, R.string.navigation_lighting_right_color},
+        View[] sides = targetButtons.addChoiceRow(
+                compact ? new int[]{R.string.navigation_key_l2, R.string.navigation_key_r2} : new int[2],
+                new int[]{compact ? R.string.navigation_lighting_edit_left : R.string.navigation_lighting_left_color,
+                        compact ? R.string.navigation_lighting_edit_right : R.string.navigation_lighting_right_color},
                 new Runnable[]{() -> {
                     rightSide[0] = false;
                     refreshControls();
                 }, () -> {
                     rightSide[0] = true;
                     refreshControls();
-                }});
+                }}, -1);
+        for (View side : sides) side.setFocusableInTouchMode(false);
+        if (compact) {
+            panel.bindShortcut(KeyEvent.KEYCODE_BUTTON_L2, sides[0]);
+            panel.bindShortcut(KeyEvent.KEYCODE_BUTTON_R2, sides[1]);
+        }
 
         SeekBar brightnessSlider = options.addPercentSlider(R.string.navigation_lighting_brightness,
                 R.string.navigation_lighting_brightness_value, brightness, percent -> {
@@ -342,8 +372,15 @@ final class StickLighting {
         }
         Runnable refresh = () -> {
             updating[0] = true;
-            lights[0].setChecked(left);
-            lights[1].setChecked(right);
+            if (lights != null) {
+                lights[0].setChecked(left);
+                lights[1].setChecked(right);
+            }
+            if (powerTiles != null) {
+                showPowerState(powerTiles[0], isOn());
+                showPowerState(powerTiles[1], left);
+                showPowerState(powerTiles[2], right);
+            }
             link.setChecked(linked);
             targets.setVisibility(linked ? View.GONE : View.VISIBLE);
             select(sides, rightSide[0] ? 1 : 0);

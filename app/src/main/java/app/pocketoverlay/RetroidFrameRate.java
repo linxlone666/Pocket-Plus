@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 final class RetroidFrameRate {
     private static final long LAYER_RECHECK_NS = 4_000_000_000L;
     private static final int MAX_LAYER_TRIES = 4;
-    private static final int PRESENTATION_SAMPLE_COUNT = 31;
+    private static final int PRESENTATION_SAMPLE_COUNT = 64;
+    private static final long FPS_WINDOW_NS = 500_000_000L;
     private static final Pattern DROIDDECK_GAME_LAYER = Pattern.compile("droiddeck_wayland_game(?:#[0-9]+)?");
 
     private final RetroidFirmware firmware = new RetroidFirmware();
@@ -55,11 +56,11 @@ final class RetroidFrameRate {
     }
 
     private Reading readLayer(String name, boolean frameTimes) {
-        // Keep the short reply within the firmware's buffer.
-        int count = frameTimes ? PRESENTATION_SAMPLE_COUNT : 8;
+        // Retroid's firmware service truncates long commands. Keep the pipeline short so it
+        // still fits when the layer name includes GameHub's full activity and SurfaceView name.
         String timestamps = firmware.query("dumpsys -t 1 SurfaceFlinger --latency " + quote(name)
-                + " | awk '$2>0 && $2<9223372036854775807{print $2}' | tail -" + count + " | xargs");
-        return calculateReading(timestamps, System.nanoTime(), frameTimes);
+                + "|awk '$2>0&&$2<9e18{print int($2/1e3)}'|tail -" + PRESENTATION_SAMPLE_COUNT + "|xargs");
+        return calculateReading(timestamps, System.nanoTime(), frameTimes, name);
     }
 
     private List<String> findLayers(String foreground) {
@@ -95,16 +96,14 @@ final class RetroidFrameRate {
         return (match ? 0 : 4) + (surface ? 0 : 2) + (name.contains("BLAST") ? 0 : 1);
     }
 
-    static Reading calculateReading(String timestamps, long now, boolean includePresentations) {
+    static Reading calculateReading(String timestamps, long now, boolean includePresentations, String source) {
         TreeSet<Long> presented = new TreeSet<>();
-        for (String timestamp : timestamps.split("\\s+")) {
+        for (String field : timestamps.split("\\s+")) {
             try {
-                long time = Long.parseLong(timestamp);
-                if (time > 0 && time < Long.MAX_VALUE) {
-                    presented.add(time);
-                }
+                long micros = Long.parseLong(field);
+                if (micros > 0 && micros <= Long.MAX_VALUE / 1000) presented.add(micros * 1000);
             } catch (NumberFormatException ignored) {
-                // No frame data or a firmware diagnostic.
+                // A firmware diagnostic or incomplete field is not a presentation timestamp.
             }
         }
         if (presented.size() < 2) {
@@ -118,20 +117,24 @@ final class RetroidFrameRate {
         long[] times = new long[presented.size()];
         int index = 0;
         for (long time : presented) times[index++] = time;
-        int first = Math.max(0, times.length - 8);
-        while (newest - times[first] > 1_000_000_000L) first++;
+        int first = times.length - 2;
+        if (newest - times[first] > 1_000_000_000L) return Reading.UNAVAILABLE;
+        while (first > 0 && newest - times[first] < FPS_WINDOW_NS
+                && newest - times[first - 1] <= 1_000_000_000L) first--;
         long span = newest - times[first];
         if (span <= 0) return Reading.UNAVAILABLE;
         float fps = (times.length - 1 - first) * 1_000_000_000f / span;
-        return new Reading(fps, includePresentations ? times : null);
+        return new Reading(fps, includePresentations ? times : null, source);
     }
 
     static final class Reading {
-        static final Reading UNAVAILABLE = new Reading(Float.NaN, null);
+        static final Reading UNAVAILABLE = new Reading(Float.NaN, null, null);
         final float fps;
         final long[] presentations;
+        final String source;
 
-        Reading(float fps, long[] presentations) {
+        Reading(float fps, long[] presentations, String source) {
+            this.source = source;
             this.fps = fps;
             this.presentations = presentations;
         }

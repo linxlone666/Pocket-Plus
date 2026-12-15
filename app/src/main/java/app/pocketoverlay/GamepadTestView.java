@@ -8,7 +8,9 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.util.SparseBooleanArray;
+import android.util.SparseLongArray;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -20,20 +22,25 @@ import java.util.function.IntFunction;
 final class GamepadTestView extends View {
     private static GamepadTestView active;
     private final Bitmap console;
+    private final boolean swappedCaps;
     private final int accent;
     private final int textColor;
     private final IntFunction<String> keyLabel;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path directionHighlight = new Path();
     private final SparseBooleanArray pressed = new SparseBooleanArray();
+    private final SparseLongArray highlightUntil = new SparseLongArray();
+    private int inputDevice = -1;
+    private static final long BUTTON_FLASH_MS = 150;
     private float lx, ly, rx, ry, l2, r2, hatX, hatY;
     private static final int PRESS_COLOR = 0xfff9d455;
     private int lastKey = KeyEvent.KEYCODE_UNKNOWN;
 
-    GamepadTestView(Context context, Bitmap console, int accent, int textColor,
+    GamepadTestView(Context context, Bitmap console, boolean swappedCaps, int accent, int textColor,
                     IntFunction<String> keyLabel) {
         super(context);
         this.console = console;
+        this.swappedCaps = swappedCaps;
         this.accent = accent;
         this.textColor = textColor;
         this.keyLabel = keyLabel;
@@ -69,11 +76,16 @@ final class GamepadTestView extends View {
     }
 
     boolean recordKey(KeyEvent event) {
-        if (!ControllerRemap.isBuiltInController(event.getDevice())) return false;
+        InputDevice device = event.getDevice();
         int key = event.getKeyCode();
+        if (!ControllerRemap.isBuiltInController(device)
+                && (!isController(device) || (!KeyEvent.isGamepadButton(key)
+                        && (key < KeyEvent.KEYCODE_DPAD_UP || key > KeyEvent.KEYCODE_DPAD_CENTER)))) return false;
+        useDevice(event.getDeviceId());
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 pressed.put(key, true);
+                highlightUntil.put(key, SystemClock.uptimeMillis() + BUTTON_FLASH_MS);
                 lastKey = key;
                 invalidate();
             }
@@ -82,17 +94,19 @@ final class GamepadTestView extends View {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             pressed.delete(key);
             invalidate();
+            postInvalidateDelayed(BUTTON_FLASH_MS);
             return true;
         }
         return false;
     }
 
-    @Override public boolean onGenericMotionEvent(MotionEvent event) {
-        if (!ControllerRemap.isBuiltInController(event.getDevice())
+    boolean recordMotion(MotionEvent event) {
+        if (!isController(event.getDevice())
                 || !event.isFromSource(InputDevice.SOURCE_JOYSTICK)
                 || event.getActionMasked() != MotionEvent.ACTION_MOVE) {
-            return super.onGenericMotionEvent(event);
+            return false;
         }
+        useDevice(event.getDeviceId());
         lx = event.getAxisValue(MotionEvent.AXIS_X);
         ly = event.getAxisValue(MotionEvent.AXIS_Y);
         rx = axis(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX);
@@ -105,6 +119,17 @@ final class GamepadTestView extends View {
         return true;
     }
 
+    private static boolean isController(InputDevice device) {
+        return device != null && (device.supportsSource(InputDevice.SOURCE_GAMEPAD)
+                || device.supportsSource(InputDevice.SOURCE_JOYSTICK));
+    }
+
+    private void useDevice(int id) {
+        if (inputDevice == id) return;
+        reset();
+        inputDevice = id;
+    }
+
     private static float axis(MotionEvent event, int preferred, int fallback) {
         InputDevice device = event.getDevice();
         int axis = device.getMotionRange(preferred, event.getSource()) != null ? preferred : fallback;
@@ -113,6 +138,8 @@ final class GamepadTestView extends View {
 
     private void reset() {
         pressed.clear();
+        highlightUntil.clear();
+        lastKey = KeyEvent.KEYCODE_UNKNOWN;
         lx = ly = rx = ry = l2 = r2 = hatX = hatY = 0;
         invalidate();
     }
@@ -131,10 +158,10 @@ final class GamepadTestView extends View {
         badge(canvas, 597, 29, "R2 " + trigger(r2, KeyEvent.KEYCODE_BUTTON_R2) + "%", r2 > .03f || down(KeyEvent.KEYCODE_BUTTON_R2));
         badge(canvas, 687, 29, "R1", down(KeyEvent.KEYCODE_BUTTON_R1));
 
-        mark(canvas, 680, 160, KeyEvent.KEYCODE_BUTTON_A, false);
-        mark(canvas, 652, 190, KeyEvent.KEYCODE_BUTTON_B, false);
-        mark(canvas, 651, 131, KeyEvent.KEYCODE_BUTTON_X, false);
-        mark(canvas, 622, 160, KeyEvent.KEYCODE_BUTTON_Y, false);
+        mark(canvas, 680, 160, faceKey(KeyEvent.KEYCODE_BUTTON_A), false);
+        mark(canvas, 652, 190, faceKey(KeyEvent.KEYCODE_BUTTON_B), false);
+        mark(canvas, 651, 131, faceKey(KeyEvent.KEYCODE_BUTTON_X), false);
+        mark(canvas, 622, 160, faceKey(KeyEvent.KEYCODE_BUTTON_Y), false);
         mark(canvas, 91, 227, KeyEvent.KEYCODE_DPAD_UP, hatY < -.5f);
         mark(canvas, 91, 275, KeyEvent.KEYCODE_DPAD_DOWN, hatY > .5f);
         mark(canvas, 67, 251, KeyEvent.KEYCODE_DPAD_LEFT, hatX < -.5f);
@@ -161,14 +188,22 @@ final class GamepadTestView extends View {
         canvas.restore();
     }
 
+    private int faceKey(int stockKey) {
+        return swappedCaps ? RemapButtonArt.pairedFaceKey(stockKey) : stockKey;
+    }
+
     private boolean down(int key) { return pressed.get(key); }
+
+    private boolean highlighted(int key) {
+        return down(key) || highlightUntil.get(key) > SystemClock.uptimeMillis();
+    }
 
     private int trigger(float value, int key) {
         return Math.round((value > 0 ? value : down(key) ? 1 : 0) * 100);
     }
 
     private void mark(Canvas canvas, float x, float y, int key, boolean analogPressed) {
-        if (!down(key) && !analogPressed) return;
+        if (!highlighted(key) && !analogPressed) return;
         paint.setColor(0xaaf9d455);
         if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT) {
             float angle = key == KeyEvent.KEYCODE_DPAD_DOWN ? 180

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Pocket Plus</string>
+    <string name="app_name">Pocket+</string>
     <string name="service_description">Listens for controller shortcuts and sends taps or swipes in Recent apps. The service does not read screen content.</string>
     <string name="overlay_page">Quick Adjust</string>
     <string name="meters_animation">Animation</string>
@@ -31,7 +31,7 @@
     <string name="navigation_quick_hud">Toggle HUD</string>
     <string name="navigation_quick_pin">Pin HUD</string>
     <string name="navigation_quick_unpin">Unpin HUD</string>
-    <string name="navigation_quick_cycle">Cycle HUD layout</string>
+    <string name="navigation_quick_cycle">HUD Layout</string>
     <string name="navigation_quick_close">Close</string>
     <string name="navigation_quick_folder_description">%1$s, %2$s button</string>
     <string name="navigation_key_a">A</string>
@@ -51,6 +51,8 @@
     <string name="navigation_edit_fan_curve">Edit fan curve</string>
     <string name="navigation_fan_curve_unavailable">Retroid’s fan curve editor is unavailable.</string>
     <string name="navigation_fan_mode">Fan mode</string>
+    <string name="navigation_refresh_60">60 Hz</string>
+    <string name="navigation_refresh_120">120 Hz</string>
     <string name="navigation_performance_mode">Perf mode</string>
     <string name="navigation_fan_off">Off</string>
     <string name="navigation_fan_quiet">Quiet</string>
@@ -66,7 +68,7 @@
     <string name="navigation_performance_high">High Performance</string>
     <string name="navigation_mode_hint">Press the button shown or tap a mode. B goes back.</string>
     <string name="navigation_mode_unavailable">These controls require Retroid Pocket 6 firmware.</string>
-    <string name="navigation_mode_permission">Enable Allow brightness changes in Pocket Plus Settings to change system modes.</string>
+    <string name="navigation_mode_permission">Enable Allow brightness changes in Pocket+ Settings to change system modes.</string>
     <string name="navigation_mode_write_failed">The Retroid firmware couldn’t apply this mode.</string>
     <string name="navigation_key_start">ST</string>
     <string name="navigation_key_select">SEL</string>
@@ -74,6 +76,10 @@
     <string name="lighting_page">Lighting</string>
     <string name="lighting_effects">Lighting effects</string>
     <string name="lighting_page_hint">Choose the lights for each stick. Colors and effects update as you adjust them.</string>
+    <string name="navigation_lighting_power">Power</string>
+    <string name="navigation_lighting_edit_left">Edit left</string>
+    <string name="navigation_lighting_edit_right">Edit right</string>
+    <string name="navigation_lighting_link_short">Link colors</string>
     <string name="navigation_lighting_link">Link stick colors</string>
     <string name="navigation_lighting_wheel">Color wheel</string>
     <string name="navigation_lighting_saturation">Color saturation</string>
@@ -107,12 +113,10 @@
     <string name="navigation_back_to_launcher">Back to launcher</string>
     <string name="navigation_open_app">Open</string>
     <string name="navigation_dismiss_app">Close</string>
-    <string name="navigation_clear_all">Clear all</string>
-    <string name="navigation_clear_all_unavailable">Clear all is available in Retroid’s landscape Recent apps screen.</string>
+    <string name="navigation_clear_all">Clear</string>
+    <string name="navigation_clear_all_unavailable">Clear is available in Retroid’s landscape Recent apps screen.</string>
     <string name="navigation_screenshot">Screenshot</string>
     <string name="navigation_mute">Mute or unmute media</string>
-    <string name="navigation_cluster_tune">ClusterTune profile picker</string>
-    <string name="navigation_cluster_tune_missing">ClusterTune edge handle unavailable. Enable Left-edge profile picker in ClusterTune settings.</string>
     <string name="navigation_quick_settings">Quick Settings</string>
     <string name="performance_page">Performance</string>
     <string name="performance_intro">Choose the stats you want on screen while you play. Save different HUD layouts as presets.</string>
@@ -193,8 +197,8 @@
     <string name="metric_refresh">Display refresh rate</string>
     <string name="performance_refresh_toggle">Refresh rate</string>
     <string name="performance_degrees">%1$s °C</string>
-    <string name="performance_watts">%1$.2f W</string>
-    <string name="performance_charging_watts">%1$+.2f W</string>
+    <string name="performance_watts">%1$.1f W</string>
+    <string name="performance_charging_watts">%1$+.1f W</string>
     <string name="performance_cpu_core">CPU%1$d</string>
     <string name="performance_core_values">" %1$4s  %2$8s"</string>
     <string name="performance_mhz">%1$d MHz</string>
@@ -257,7 +261,7 @@
     <string name="permission_allowed">Allowed</string>
     <string name="permission_needed">Action needed</string>
     <string name="permissions_prompt">Review permissions in Settings</string>
-    <string name="brightness_permission_needed">Allow brightness changes in Pocket Plus.</string>
+    <string name="brightness_permission_needed">Allow brightness changes in Pocket+.</string>
     <string-array name="overlay_sizes">
         <item>75%</item>
         <item>90%</item>
@@ -321,9 +325,9 @@
     <string name="update_download_failed">Couldn’t download or verify the update. Try again or open Release notes.</string>
     <string name="update_install_failed">Couldn’t open the Android installer. Check the install permission in Settings.</string>
     <string name="update_install_permission">Install app updates</string>
-    <string name="update_install_detail">Optional. Lets Pocket Plus hand downloaded updates to the Android installer.</string>
+    <string name="update_install_detail">Optional. Lets Pocket+ hand downloaded updates to the Android installer.</string>
     <string name="update_install_allow">Open install settings</string>
-    <string name="update_install_prompt">Allow installs from Pocket Plus in Android settings. Then return here and tap Install update again.</string>
+    <string name="update_install_prompt">Allow installs from Pocket+ in Android settings. Then return here and tap Install update again.</string>
     <string name="remap_page">Button Remap</string>
     <string name="remap_rear_view">Rear buttons · M1 and M2</string>
     <string name="remap_rear_description">Back of the Retroid Pocket 6 showing the M1 and M2 buttons</string>
@@ -380,10 +384,10 @@
     <string name="keyboard_delete">Delete</string>
     <string name="keyboard_enter">Enter</string>
     <string name="keyboard_hide_feedback">X · Hide keyboard</string>
-    <string name="perf_mode_page">Perf Mode</string>
-    <string name="perf_mode_description">Set performance and fan modes for each app. Your previous modes return when you leave the app.</string>
+    <string name="perf_mode_page">Per app</string>
+    <string name="perf_mode_description">Set performance, fan mode, and display density for each app. Your usual settings return when you leave. System controls can resize while a custom DPI is active.</string>
     <string name="perf_mode_add">+ Add application</string>
-    <string name="perf_mode_no_profiles">Add an application to set its performance and fan modes.</string>
+    <string name="perf_mode_no_profiles">Add an application to set its performance, fan mode, or display density.</string>
     <string name="perf_mode_no_apps">Every launchable app already has a profile.</string>
     <string name="perf_mode_remove">Remove</string>
     <string name="perf_mode_system">System</string>
@@ -428,4 +432,40 @@
     <string name="preset_rename_action">Rename</string>
     <string name="preset_renamed">Preset renamed</string>
     <string name="preset_apply_failed">Couldn’t apply this preset.</string>
+    <string name="sd_cleanup_title">SD card cleanup</string>
+    <string name="sd_cleanup_description">Choose which standard Android folders to remove when empty. Runs when you save and after boot or card mount. Only empty folders and Android thumbnail markers are removed. Download, Android, and your files are kept.</string>
+    <string name="sd_cleanup_configure">Choose folders to clean</string>
+    <string name="sd_cleanup_off">Off</string>
+    <string name="sd_cleanup_turn_off">Turn off</string>
+    <string name="sd_cleanup_access_needed">All files access needed</string>
+    <string name="sd_cleanup_access_description">Allow Pocket+ to check which folders exist at the SD card root and remove the empty ones you select. Cleanup stays off until you choose folders and save.</string>
+    <string name="sd_cleanup_grant_access">Open Android settings</string>
+    <string name="sd_cleanup_no_card">Insert a removable SD card to choose folders.</string>
+    <string name="sd_cleanup_choose_card">Choose a removable card</string>
+    <string name="sd_cleanup_card">%1$s (%2$s)</string>
+    <string name="sd_cleanup_present">%1$s (on card)</string>
+    <string name="sd_cleanup_absent">%1$s (not on card)</string>
+    <string name="sd_cleanup_empty">%1$s (empty)</string>
+    <string name="sd_cleanup_android_markers">%1$s (Android cache markers only)</string>
+    <string name="sd_cleanup_has_content">%1$s (contains files or folders)</string>
+    <string name="sd_cleanup_save">Save and clean</string>
+    <plurals name="sd_cleanup_count">
+        <item quantity="one">%1$d folder on %2$s</item>
+        <item quantity="other">%1$d folders on %2$s</item>
+    </plurals>
+    <string name="internal_cleanup_title">Internal storage cleanup</string>
+    <string name="internal_cleanup_access">Allow Pocket+ to check internal Music and Movies and remove the empty folders you select.</string>
+    <string name="internal_cleanup_unavailable">Internal shared storage is unavailable</string>
+    <string name="internal_cleanup_present">%1$s (on device)</string>
+    <string name="internal_cleanup_absent">%1$s (missing)</string>
+    <plurals name="internal_cleanup_count">
+        <item quantity="one">%d folder selected</item>
+        <item quantity="other">%d folders selected</item>
+    </plurals>
+    <string name="app_density">DPI</string>
+    <string name="app_density_default">Default</string>
+    <string name="app_density_value">%1$d dpi</string>
+    <string name="app_density_tablet">%1$d dpi (Tablet)</string>
+    <string name="app_density_custom">Custom DPI</string>
+    <string name="app_density_range">Enter a value from %1$d to %2$d dpi.</string>
 </resources>

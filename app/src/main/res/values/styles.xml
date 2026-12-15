@@ -24,6 +24,10 @@
         <item name="android:windowEnterAnimation">@anim/panel_enter</item>
         <item name="android:windowExitAnimation">@anim/panel_exit</item>
     </style>
+    <style name="PocketQuickPanelMotion">
+        <item name="android:windowEnterAnimation">@anim/quick_panel_enter</item>
+        <item name="android:windowExitAnimation">@anim/quick_panel_exit</item>
+    </style>
     <style name="PocketHudMotion">
         <item name="android:windowEnterAnimation">@anim/hud_enter</item>
         <item name="android:windowExitAnimation">@anim/hud_exit</item>

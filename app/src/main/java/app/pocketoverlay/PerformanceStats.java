@@ -22,6 +22,7 @@ final class PerformanceStats {
     static final int GPU_TEMP = 16;
     static final int FAN_PERCENT = 2048;
     static final String FAN_RPM = "fan_rpm";
+    static final String FRAME_SOURCE = "frame_source";
     static final String FRAME_PRESENTATIONS = "frame_presentations";
     static final String CPU_CORE_IDS = "cpu_core_ids";
     static final String CPU_CORE_LOADS = "cpu_core_loads";
@@ -69,7 +70,10 @@ final class PerformanceStats {
         if ((metrics & FPS) != 0) {
             RetroidFrameRate.Reading frames = frameRate.read(readFrameTimes);
             result.putFloat(Integer.toString(FPS), frames.fps);
-            if (readFrameTimes) result.putLongArray(FRAME_PRESENTATIONS, frames.presentations);
+            if (readFrameTimes) {
+                result.putLongArray(FRAME_PRESENTATIONS, frames.presentations);
+                result.putString(FRAME_SOURCE, frames.source);
+            }
         }
         if ((metrics & FAN_PERCENT) != 0) {
             sampleFan(result, readFanRpm);

@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.storage.StorageVolume;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -38,6 +39,7 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Window;
 import android.view.View;
 import android.view.ViewGroup;
@@ -132,6 +134,9 @@ public final class SetupActivity extends Activity {
     private boolean applyingColor;
     private boolean colorScheduled;
     private PermissionCard installPermission;
+    private Button sdCleanupButton;
+    private Button internalCleanupButton;
+    private Runnable pendingCleanupAccess;
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
     private TextView updateStatus;
     private TextView publishedNotesText;
@@ -312,6 +317,8 @@ public final class SetupActivity extends Activity {
         if (changedTab) UiMotion.reveal(content, 0.80f, 5, 155);
     }
 
+    private static final int PAGE_OPENING_GAP = 12;
+
     private void addPageHeading(int title, int summaryText) {
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.TOP);
@@ -368,7 +375,7 @@ public final class SetupActivity extends Activity {
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
-        addSection(R.string.preview_section, 20);
+        addSection(R.string.preview_section, PAGE_OPENING_GAP);
         LinearLayout previews = new LinearLayout(this);
         boolean sideBySide = getResources().getConfiguration().screenWidthDp >= 760;
         previews.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -445,14 +452,15 @@ public final class SetupActivity extends Activity {
         addPageHeading(R.string.perf_mode_page,
                 supported ? R.string.perf_mode_description : R.string.navigation_mode_unavailable);
         if (!supported) return;
+        AppDisplayDensity.migrate(this, settings);
         permissionsPrompt = createControl();
         permissionsPrompt.setText(R.string.perf_mode_permission);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
-        addRow(permissionsPrompt, 8);
+        addRow(permissionsPrompt, PAGE_OPENING_GAP);
         Button addApp = createPageButton(R.string.perf_mode_add, this::chooseProfileApp);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.addView(addApp, new LinearLayout.LayoutParams(-2, -2));
-        addRow(toolbar, 12);
+        addRow(toolbar, PAGE_OPENING_GAP);
 
         List<String> apps = new ArrayList<>(PerformanceProfiles.packages(settings));
         apps.sort(Comparator.comparing(this::profileAppLabel, String.CASE_INSENSITIVE_ORDER));
@@ -488,7 +496,19 @@ public final class SetupActivity extends Activity {
             updateAppModeLabel(choice, app, control);
             choice.setOnClickListener(view -> showAppModeMenu(choice, app, control));
             addEqual(actions, choice);
+            if (control == PerformanceProfiles.Control.PERFORMANCE) {
+                LinearLayout.LayoutParams layout = (LinearLayout.LayoutParams) choice.getLayoutParams();
+                layout.weight = 1.55f;
+                choice.setLayoutParams(layout);
+            }
         }
+        Button density = createControl();
+        density.setTextSize(13);
+        density.setMinHeight(dp(42));
+        density.setPadding(dp(8), dp(4), dp(8), dp(4));
+        updateAppDensityLabel(density, app);
+        density.setOnClickListener(view -> showAppDensityMenu(density, app));
+        addEqual(actions, density);
         Button remove = performanceOption(R.string.perf_mode_remove, () -> {
             PerformanceProfiles.remove(settings, app);
             showPage(Page.PERF_MODE);
@@ -566,6 +586,63 @@ public final class SetupActivity extends Activity {
         showPocketDialog(dialog);
     }
 
+    private void updateAppDensityLabel(Button button, String app) {
+        int dpi = AppDisplayDensity.get(settings, app);
+        setChoiceLabel(button, R.string.app_density, dpi > 0
+                ? getString(R.string.app_density_value, dpi) : getString(R.string.app_density_default));
+    }
+
+    private void showAppDensityMenu(Button button, String app) {
+        int current = AppDisplayDensity.get(settings, app);
+        CharSequence[] labels = {
+                getText(R.string.app_density_default),
+                getString(R.string.app_density_tablet, AppDisplayDensity.TABLET_DPI),
+                getText(R.string.app_density_custom)
+        };
+        int selected = current == 0 ? 0 : current == AppDisplayDensity.TABLET_DPI ? 1 : 2;
+        showPocketDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.app_density)
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == 2) {
+                        showCustomAppDensity(button, app, current);
+                        return;
+                    }
+                    AppDisplayDensity.save(settings, app, which == 1 ? AppDisplayDensity.TABLET_DPI : 0);
+                    updateAppDensityLabel(button, app);
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void showCustomAppDensity(Button button, String app, int current) {
+        EditText field = new EditText(this);
+        field.setSingleLine();
+        field.setInputType(InputType.TYPE_CLASS_NUMBER);
+        field.setText(Integer.toString(current > 0 ? current : getResources().getDisplayMetrics().densityDpi));
+        field.setSelectAllOnFocus(true);
+        AlertDialog dialog = showPocketDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.app_density_custom)
+                .setView(field)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int dpi;
+            try {
+                dpi = Integer.parseInt(field.getText().toString());
+            } catch (NumberFormatException ignored) {
+                dpi = 0;
+            }
+            if (dpi < AppDisplayDensity.MIN_DPI || dpi > AppDisplayDensity.MAX_DPI) {
+                field.setError(getString(R.string.app_density_range,
+                        AppDisplayDensity.MIN_DPI, AppDisplayDensity.MAX_DPI));
+                return;
+            }
+            AppDisplayDensity.save(settings, app, dpi);
+            updateAppDensityLabel(button, app);
+            dialog.dismiss();
+        });
+    }
+
     private void updateAppModeLabel(Button button, String app, PerformanceProfiles.Control control) {
         setChoiceLabel(button, control.title, getText(control.label(control.mode(settings, app))));
     }
@@ -584,14 +661,7 @@ public final class SetupActivity extends Activity {
         popup.setModal(true);
         popup.setWidth(Math.min(dp(244), Math.max(dp(208), anchor.getWidth())));
         popup.setBackgroundDrawable(rounded(surface, 12));
-        popup.setAdapter(new ArrayAdapter<CharSequence>(this, android.R.layout.simple_list_item_single_choice, labels) {
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                TextView option = (TextView) super.getView(position, convertView, parent);
-                option.setTextColor(textColor);
-                option.setTextSize(14);
-                return option;
-            }
-        });
+        popup.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, labels));
         popup.setOnItemClickListener((parent, item, position, id) -> {
             control.save(settings, app, position == 0 ? -1 : control.values[position - 1]);
             updateAppModeLabel(anchor, app, control);
@@ -599,10 +669,10 @@ public final class SetupActivity extends Activity {
         });
         popup.show();
         ListView items = popup.getListView();
-        items.setPadding(dp(4), dp(4), dp(4), dp(4));
-        items.setSelector(rounded(selection, 8));
         items.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         items.setItemChecked(checked, true);
+        ChoicePopup.style(items, sidebarColor, selection, textColor, accent);
+        items.setOnKeyListener((view, key, event) -> ChoicePopup.handleController(items, view, event, popup::dismiss));
     }
 
     private void createPerformancePage() {
@@ -610,7 +680,11 @@ public final class SetupActivity extends Activity {
         permissionsPrompt = addControl();
         permissionsPrompt.setText(R.string.permissions_prompt);
         permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
-        performanceEnabled = addToggle(R.string.performance_enable, OverlaySettings.PERFORMANCE_ENABLED, false);
+        performanceEnabled = createToggle(R.string.performance_enable,
+                settings.getBoolean(OverlaySettings.PERFORMANCE_ENABLED, false));
+        performanceEnabled.setOnCheckedChangeListener((button, checked) ->
+                settings.edit().putBoolean(OverlaySettings.PERFORMANCE_ENABLED, checked).apply());
+        addRow(performanceEnabled, PAGE_OPENING_GAP);
         EnumMap<PerformanceMetric, CheckBox> toggles = new EnumMap<>(PerformanceMetric.class);
         addPresetControls(false, preset -> {
             settings.edit().putInt(OverlaySettings.PERFORMANCE_METRICS, preset.metrics).apply();
@@ -954,6 +1028,22 @@ public final class SetupActivity extends Activity {
         window.getDecorView().setClipToOutline(true);
         window.setWindowAnimations(UiMotion.enabled(this) ? R.style.PocketDialogMotion : 0);
         dialog.show();
+        ListView choices = dialog.getListView();
+        if (choices != null) {
+            ChoicePopup.style(choices, sidebarColor, selection, textColor, accent);
+            dialog.setOnKeyListener((popup, key, event) ->
+                    ChoicePopup.handleController(choices, dialog.getCurrentFocus(), event, dialog::dismiss));
+            for (int id : new int[]{DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE,
+                    DialogInterface.BUTTON_NEUTRAL}) {
+                Button button = dialog.getButton(id);
+                if (button == null || button.getVisibility() != View.VISIBLE) continue;
+                button.setAllCaps(false);
+                button.setTextColor(id == DialogInterface.BUTTON_POSITIVE ? accent : textColor);
+                button.setBackground(controlBackground(id == DialogInterface.BUTTON_POSITIVE,
+                        id == DialogInterface.BUTTON_POSITIVE ? selection : sidebarColor));
+                button.setMinHeight(dp(42));
+            }
+        }
         return dialog;
     }
 
@@ -1389,15 +1479,25 @@ public final class SetupActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(12), dp(6), dp(12), 0);
         panel.addView(label(R.string.remap_gamepad_hint, 13, muted, false));
-        GamepadTestView gamepad = new GamepadTestView(this, physicalRemapArtwork, accent, textColor, this::keyLabel);
+        GamepadTestView gamepad = new GamepadTestView(this, physicalRemapArtwork, swappedCaps(),
+                accent, textColor, this::keyLabel);
         int height = (int) (getResources().getConfiguration().screenHeightDp * 0.65f);
         panel.addView(gamepad, new LinearLayout.LayoutParams(-1, dp(height)));
-        AlertDialog dialog = showPocketDialog(new AlertDialog.Builder(this)
-                .setTitle(R.string.remap_test_gamepad)
-                .setView(panel)
-                .setPositiveButton(android.R.string.ok, null));
+        AlertDialog dialog = new AlertDialog(this) {
+            @Override public boolean dispatchKeyEvent(KeyEvent event) {
+                return gamepad.recordKey(event) || super.dispatchKeyEvent(event);
+            }
+
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+                return gamepad.recordMotion(event) || super.dispatchGenericMotionEvent(event);
+            }
+        };
+        dialog.setTitle(R.string.remap_test_gamepad);
+        dialog.setView(panel);
+        dialog.setButton(DialogInterface.BUTTON_POSITIVE, getText(android.R.string.ok),
+                (window, which) -> window.dismiss());
+        showPocketDialog(dialog);
         dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.94f), -2);
-        dialog.setOnKeyListener((popup, key, event) -> gamepad.recordKey(event));
         gamepad.requestFocus();
     }
 
@@ -1430,7 +1530,7 @@ public final class SetupActivity extends Activity {
             settings.edit().putBoolean(OverlaySettings.REMAP_SWAPPED_CAPS, checked).apply();
             refreshPhysicalRemapArtwork();
         });
-        addRow(caps, 12);
+        addRow(caps, PAGE_OPENING_GAP);
         addRow(description(R.string.remap_swapped_caps_hint), 4);
         Button color = createControl();
         configureChoice(color, R.string.remap_color, OverlaySettings.REMAP_COLOR, 3,
@@ -1621,7 +1721,7 @@ public final class SetupActivity extends Activity {
                 : settings.getInt(DisplayColor.TEMPERATURE, DisplayColor.NEUTRAL_TEMPERATURE);
         saturationSlider = addColorSlider(controls, R.string.color_saturation, saturation, false);
         temperatureSlider = addColorSlider(controls, R.string.color_temperature, temperature, true);
-        addRow(controls, 14);
+        addRow(controls, PAGE_OPENING_GAP);
 
         LinearLayout preview = performancePanel();
         preview.addView(label(R.string.color_preview, 15, textColor, true));
@@ -1772,7 +1872,7 @@ public final class SetupActivity extends Activity {
         effectsLayout.topMargin = dp(10);
         lightingControls.addView(effects, effectsLayout);
         lighting.addControls(sticks, getResources().getConfiguration().screenWidthDp >= 620, effects);
-        addRow(lightingControls, 12);
+        addRow(lightingControls, PAGE_OPENING_GAP);
     }
 
     private void closeLightingPage() {
@@ -1964,7 +2064,7 @@ public final class SetupActivity extends Activity {
 
     private void createSettingsPage() {
         addPageHeading(R.string.settings_page, R.string.settings_intro);
-        addSection(R.string.permissions_section, 20);
+        addSection(R.string.permissions_section, PAGE_OPENING_GAP);
         shortcutPermission = addPermission(R.string.shortcuts_section, R.string.accessibility_detail,
                 R.string.accessibility_open, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         brightnessPermission = addPermission(R.string.brightness_permission, R.string.brightness_detail,
@@ -1978,6 +2078,7 @@ public final class SetupActivity extends Activity {
                 getResources().getStringArray(R.array.app_themes), this::recreate);
         addRow(description(R.string.theme_hint), 8);
         addToggle(R.string.interface_animations, OverlaySettings.UI_MOTION, true);
+        if (Build.VERSION.SDK_INT >= 30) addSdCleanupSettings();
         addKeyboardSettings();
         addSection(R.string.updates_section, 20);
         installPermission = addPermission(R.string.update_install_permission, R.string.update_install_detail,
@@ -1986,6 +2087,164 @@ public final class SetupActivity extends Activity {
             showPage(Page.ABOUT);
             checkForUpdate();
         });
+    }
+
+    private void addSdCleanupSettings() {
+        addSection(R.string.sd_cleanup_title, 20);
+        addRow(description(R.string.sd_cleanup_description), 8);
+        sdCleanupButton = createPageButton(R.string.sd_cleanup_configure, this::openSdCleanup);
+        addRow(sdCleanupButton, 6);
+        internalCleanupButton = createPageButton(R.string.internal_cleanup_title, this::openInternalCleanup);
+        addRow(internalCleanupButton, 6);
+        refreshSdCleanupLabel();
+    }
+
+    private void refreshSdCleanupLabel() {
+        if (page != Page.SETTINGS || sdCleanupButton == null) return;
+        String uuid = SdCardCleanup.activeCard(this);
+        String status = getString(R.string.sd_cleanup_off);
+        if (!uuid.isEmpty()) {
+            int count = SdCardCleanup.selectedFolders(this, uuid).size();
+            status = SdCardCleanup.hasAccess()
+                    ? getResources().getQuantityString(R.plurals.sd_cleanup_count, count, count, uuid)
+                    : getString(R.string.sd_cleanup_access_needed);
+        }
+        setChoiceLabel(sdCleanupButton, R.string.sd_cleanup_configure, status);
+        int count = SdCardCleanup.selectedFolders(this, SdCardCleanup.INTERNAL).size();
+        String internalStatus = count == 0 ? getString(R.string.sd_cleanup_off)
+                : SdCardCleanup.hasAccess()
+                        ? getResources().getQuantityString(R.plurals.internal_cleanup_count, count, count)
+                        : getString(R.string.sd_cleanup_access_needed);
+        setChoiceLabel(internalCleanupButton, R.string.internal_cleanup_title, internalStatus);
+    }
+
+    @android.annotation.TargetApi(30)
+    private void openSdCleanup() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        List<StorageVolume> cards = SdCardCleanup.mountedCards(this);
+        if (cards.isEmpty()) {
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.sd_cleanup_title).setMessage(R.string.sd_cleanup_no_card)
+                    .setPositiveButton(android.R.string.ok, null);
+            if (!SdCardCleanup.activeCard(this).isEmpty()) {
+                dialog.setNeutralButton(R.string.sd_cleanup_turn_off, (window, which) -> stopSdCleanup());
+            }
+            showPocketDialog(dialog);
+            return;
+        }
+        if (!SdCardCleanup.hasAccess()) {
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.sd_cleanup_title).setMessage(R.string.sd_cleanup_access_description)
+                    .setPositiveButton(R.string.sd_cleanup_grant_access, (window, which) -> requestSdAccess(this::openSdCleanup))
+                    .setNegativeButton(android.R.string.cancel, null);
+            if (!SdCardCleanup.activeCard(this).isEmpty()) {
+                dialog.setNeutralButton(R.string.sd_cleanup_turn_off, (window, which) -> stopSdCleanup());
+            }
+            showPocketDialog(dialog);
+            return;
+        }
+        if (cards.size() == 1) {
+            showSdFolders(cards.get(0));
+            return;
+        }
+        String[] labels = new String[cards.size()];
+        for (int i = 0; i < cards.size(); i++) {
+            StorageVolume card = cards.get(i);
+            labels[i] = getString(R.string.sd_cleanup_card, card.getDescription(this), card.getUuid());
+        }
+        showPocketDialog(new AlertDialog.Builder(this).setTitle(R.string.sd_cleanup_choose_card)
+                .setItems(labels, (window, index) -> showSdFolders(cards.get(index)))
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
+    @android.annotation.TargetApi(30)
+    private void showSdFolders(StorageVolume card) {
+        String uuid = card.getUuid();
+        File root = card.getDirectory();
+        if (root == null) {
+            Toast.makeText(this, R.string.sd_cleanup_no_card, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showCleanupFolders(getString(R.string.sd_cleanup_card, card.getDescription(this), uuid),
+                root, uuid, SdCardCleanup.FOLDERS);
+    }
+
+    private void openInternalCleanup() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        if (!SdCardCleanup.hasAccess()) {
+            showPocketDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.internal_cleanup_title)
+                    .setMessage(R.string.internal_cleanup_access)
+                    .setPositiveButton(R.string.sd_cleanup_grant_access,
+                            (window, which) -> requestSdAccess(this::openInternalCleanup))
+                    .setNeutralButton(R.string.sd_cleanup_turn_off,
+                            (window, which) -> configureInternalCleanup(java.util.Collections.emptySet()))
+                    .setNegativeButton(android.R.string.cancel, null));
+            return;
+        }
+        File root = SdCardCleanup.internalRoot(this);
+        if (root == null) {
+            Toast.makeText(this, R.string.internal_cleanup_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showCleanupFolders(getString(R.string.internal_cleanup_title), root,
+                SdCardCleanup.INTERNAL, SdCardCleanup.INTERNAL_FOLDERS);
+    }
+
+    private void configureInternalCleanup(Set<String> selected) {
+        SdCardCleanup.configure(this, SdCardCleanup.INTERNAL, selected);
+        refreshSdCleanupLabel();
+    }
+
+    private void showCleanupFolders(String title, File root, String target, List<String> folders) {
+        boolean internal = SdCardCleanup.INTERNAL.equals(target);
+        Set<String> selected = new HashSet<>(SdCardCleanup.selectedFolders(this, target));
+        String[] labels = new String[folders.size()];
+        boolean[] checked = new boolean[folders.size()];
+        for (int i = 0; i < folders.size(); i++) {
+            String name = folders.get(i);
+            int status = SdCardCleanup.folderStatus(new File(root, name));
+            if (internal && status == R.string.sd_cleanup_absent) status = R.string.internal_cleanup_absent;
+            if (internal && status == R.string.sd_cleanup_present) status = R.string.internal_cleanup_present;
+            labels[i] = getString(status, name);
+            checked[i] = selected.contains(name);
+        }
+        showPocketDialog(new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMultiChoiceItems(labels, checked, (window, index, value) -> {
+                    if (value) selected.add(folders.get(index));
+                    else selected.remove(folders.get(index));
+                })
+                .setPositiveButton(R.string.sd_cleanup_save, (window, which) -> {
+                    SdCardCleanup.configure(this, target, selected);
+                    refreshSdCleanupLabel();
+                })
+                .setNeutralButton(R.string.sd_cleanup_turn_off, (window, which) -> {
+                    if (internal) configureInternalCleanup(java.util.Collections.emptySet());
+                    else stopSdCleanup();
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void stopSdCleanup() {
+        SdCardCleanup.turnOff(this);
+        refreshSdCleanupLabel();
+    }
+
+    @android.annotation.TargetApi(30)
+    private void requestSdAccess(Runnable onGranted) {
+        pendingCleanupAccess = onGranted;
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", getPackageName(), null)));
+        } catch (ActivityNotFoundException unavailable) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (ActivityNotFoundException unsupported) {
+                pendingCleanupAccess = null;
+                Toast.makeText(this, R.string.sd_cleanup_access_needed, Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void createAboutPage() {
@@ -2010,7 +2269,7 @@ public final class SetupActivity extends Activity {
         TextView license = description(R.string.about_license);
         license.setPadding(0, dp(5), 0, 0);
         info.addView(license);
-        addRow(info, 12);
+        addRow(info, PAGE_OPENING_GAP);
 
         addSection(R.string.updates_section, 20);
         updateStatus = label(R.string.update_idle, 14, muted, false);
@@ -2506,7 +2765,7 @@ public final class SetupActivity extends Activity {
     private Button addControl() {
         Button button = createControl();
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
-        layout.topMargin = dp(6);
+        layout.topMargin = dp(PAGE_OPENING_GAP);
         content.addView(button, layout);
         return button;
     }
@@ -2784,6 +3043,12 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        refreshSdCleanupLabel();
+        if (pendingCleanupAccess != null) {
+            Runnable onGranted = pendingCleanupAccess;
+            pendingCleanupAccess = null;
+            if (page == Page.SETTINGS && SdCardCleanup.hasAccess()) onGranted.run();
+        }
         visible = true;
         if (lighting != null) lighting.refreshSettings();
         if (performanceStatus != null) {

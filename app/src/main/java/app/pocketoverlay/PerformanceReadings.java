@@ -10,7 +10,11 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Display;
 
+import java.util.EnumMap;
+
 final class PerformanceReadings {
+    private final EnumMap<PerformanceMetric, String> displayedValues = new EnumMap<>(PerformanceMetric.class);
+    private boolean usingSnapshot;
     private final Context context;
     private final SharedPreferences settings;
     private final ActivityManager activity;
@@ -36,7 +40,23 @@ final class PerformanceReadings {
         batteryManager = context.getSystemService(BatteryManager.class);
     }
 
+    void snapshot(int metrics, Intent battery, Bundle sample) {
+        clearSnapshot();
+        for (PerformanceMetric metric : PerformanceMetric.values()) {
+            if (metric.selected(metrics)) displayedValues.put(metric, readValue(metric, battery, sample));
+        }
+    }
+
+    void clearSnapshot() {
+        displayedValues.clear();
+        usingSnapshot = true;
+    }
+
     String value(PerformanceMetric metric, Intent battery, Bundle sample) {
+        return usingSnapshot ? displayedValues.getOrDefault(metric, "—") : readValue(metric, battery, sample);
+    }
+
+    private String readValue(PerformanceMetric metric, Intent battery, Bundle sample) {
         if (metric == PerformanceMetric.MEMORY) {
             activity.getMemoryInfo(memory);
             if (memory.totalMem <= 0) {

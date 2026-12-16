@@ -24,18 +24,19 @@ final class AppDisplayDensity {
 
     private final Context context;
     private final SharedPreferences settings;
-    private final RetroidFirmware firmware = new RetroidFirmware();
-    private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
+    private final RetroidFirmware firmware;
+    private final ScheduledThreadPoolExecutor worker;
     private ScheduledFuture<?> pending;
     private volatile boolean configured;
     private String pendingForeground;
     private long densityChangeAfter;
 
-    AppDisplayDensity(Context context, SharedPreferences settings) {
+    AppDisplayDensity(Context context, SharedPreferences settings,
+            ScheduledThreadPoolExecutor worker, RetroidFirmware firmware) {
+        this.worker = worker;
+        this.firmware = firmware;
         this.context = context;
         this.settings = settings;
-        worker.setRemoveOnCancelPolicy(true);
-        worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         updateProfiles();
     }
 
@@ -88,7 +89,7 @@ final class AppDisplayDensity {
             restore();
             return;
         }
-        String activity = firmware.foregroundActivity();
+        String activity = firmware.profileForeground();
         int separator = activity.indexOf('/');
         if (separator <= 0) return;
         String foreground = activity.substring(0, separator);
@@ -125,7 +126,6 @@ final class AppDisplayDensity {
     void close() {
         if (pending != null) pending.cancel(false);
         worker.execute(this::restore);
-        worker.shutdown();
     }
 
     private void restore() {

@@ -102,8 +102,8 @@ final class StickLighting {
     private long lastFrameAt;
     // Only accessed by the worker.
     private boolean useFirmware;
-    private String lastFrame;
-    private String lastEnabled;
+    private int lastLeftRgb, lastRightRgb;
+    private int lastEnabled = -1;
 
     static StickLighting acquire(Context context, SharedPreferences preferences, Handler handler) {
         if (shared == null) shared = new StickLighting(context.getApplicationContext(), preferences, handler);
@@ -609,14 +609,15 @@ final class StickLighting {
     }
 
     private boolean writeFrame(Frame frame) {
-        String leftRgb = rgb(frame.animatedLeft, frame.level);
-        String rightRgb = rgb(frame.animatedRight, frame.level);
+        int leftValue = scaledRgb(frame.animatedLeft, frame.level);
+        int rightValue = scaledRgb(frame.animatedRight, frame.level);
+        int enabled = (frame.left ? 1 : 0) | (frame.right ? 2 : 0);
+        boolean updateEnabled = enabled != lastEnabled;
+        if (!updateEnabled && leftValue == lastLeftRgb && rightValue == lastRightRgb) return true;
+        String leftRgb = rgb(leftValue);
+        String rightRgb = leftValue == rightValue ? leftRgb : rgb(rightValue);
         String leftEnabled = frame.left ? "1" : "0";
         String rightEnabled = frame.right ? "1" : "0";
-        String enabled = leftEnabled + rightEnabled;
-        boolean updateEnabled = !enabled.equals(lastEnabled);
-        String signature = leftRgb + "," + rightRgb + "," + enabled;
-        if (signature.equals(lastFrame)) return true;
         if (!useFirmware) {
             try {
                 writeNode(LEFT + "brightness", leftRgb);
@@ -637,7 +638,8 @@ final class StickLighting {
                     + " && printf ok");
             if (!"ok".equals(result)) return false;
         }
-        lastFrame = signature;
+        lastLeftRgb = leftValue;
+        lastRightRgb = rightValue;
         lastEnabled = enabled;
         return true;
     }
@@ -648,9 +650,13 @@ final class StickLighting {
         }
     }
 
-    private static String rgb(int color, float level) {
-        return "1-" + (int) (Color.red(color) * level) + ":" + (int) (Color.green(color) * level)
-                + ":" + (int) (Color.blue(color) * level);
+    private static int scaledRgb(int color, float level) {
+        return Color.rgb((int) (Color.red(color) * level), (int) (Color.green(color) * level),
+                (int) (Color.blue(color) * level));
+    }
+
+    private static String rgb(int color) {
+        return "1-" + Color.red(color) + ":" + Color.green(color) + ":" + Color.blue(color);
     }
 
     private static String hex(int color) {

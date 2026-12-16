@@ -18,6 +18,17 @@ final class RetroidFirmware {
             + "if(token ~ /^[A-Za-z0-9_.]+\\/[A-Za-z0-9_.$]+$/) {print token; exit}}}'";
     private IBinder service;
     private boolean checkedForService;
+    private long profileReadUntil;
+    private String profileActivity;
+
+    // Density and performance run serially after the same 180 ms window debounce.
+    String profileForeground() {
+        if (android.os.SystemClock.elapsedRealtime() >= profileReadUntil || profileActivity == null) {
+            profileActivity = foregroundActivity();
+            profileReadUntil = android.os.SystemClock.elapsedRealtime() + 80;
+        }
+        return profileActivity;
+    }
 
     String foregroundActivity() {
         return query(FOREGROUND);

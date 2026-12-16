@@ -76,6 +76,9 @@ public final class ShortcutService extends AccessibilityService {
     private KeyEvent controllerHomePress;
     private SharedPreferences settings;
     private PerformanceOverlay performanceOverlay;
+    private final java.util.concurrent.ScheduledThreadPoolExecutor profileWorker =
+            new java.util.concurrent.ScheduledThreadPoolExecutor(1);
+    private final RetroidFirmware profileFirmware = new RetroidFirmware();
     private PerformanceProfiles performanceProfiles;
     private AppDisplayDensity appDensity;
     private final BroadcastReceiver profileScreenChanges = new BroadcastReceiver() {
@@ -103,13 +106,15 @@ public final class ShortcutService extends AccessibilityService {
         keyguard = getSystemService(KeyguardManager.class);
         settings = OverlaySettings.open(this);
         if (performanceProfiles == null) {
-            performanceProfiles = new PerformanceProfiles(this, settings);
+            profileWorker.setRemoveOnCancelPolicy(true);
+            profileWorker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+            performanceProfiles = new PerformanceProfiles(this, settings, profileWorker, profileFirmware);
             settings.registerOnSharedPreferenceChangeListener(profileChanges);
             performanceProfiles.refresh();
         }
         if (appDensity == null && PerformanceProfiles.supported()) {
             AppDisplayDensity.migrate(this, settings);
-            appDensity = new AppDisplayDensity(this, settings);
+            appDensity = new AppDisplayDensity(this, settings, profileWorker, profileFirmware);
             IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             screen.addAction(Intent.ACTION_SCREEN_ON);
             screen.addAction(Intent.ACTION_USER_PRESENT);
@@ -436,6 +441,7 @@ public final class ShortcutService extends AccessibilityService {
             settings.unregisterOnSharedPreferenceChangeListener(profileChanges);
             performanceProfiles.close();
         }
+        profileWorker.shutdown();
         if (controllerRemap != null) {
             controllerRemap.release();
             controllerRemap = null;

@@ -482,16 +482,15 @@ public final class SetupActivity extends Activity {
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(dp(8), 0, 0, 0);
         identity.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        boolean narrow = row.getOrientation() == LinearLayout.VERTICAL;
+        boolean narrow = getResources().getConfiguration().screenWidthDp
+                < 780 * Math.max(1f, getResources().getConfiguration().fontScale);
+        if (narrow) row.setOrientation(LinearLayout.VERTICAL);
         row.addView(identity, narrow ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         for (PerformanceProfiles.Control control : PerformanceProfiles.Control.values()) {
-            Button choice = createControl();
-            choice.setTextSize(13);
-            choice.setMinHeight(dp(42));
-            choice.setPadding(dp(8), dp(4), dp(8), dp(4));
+            Button choice = profileSelector();
             updateAppModeLabel(choice, app, control);
             choice.setOnClickListener(view -> showAppModeMenu(choice, app, control));
             addEqual(actions, choice);
@@ -501,20 +500,23 @@ public final class SetupActivity extends Activity {
                 choice.setLayoutParams(layout);
             }
         }
-        Button density = createControl();
-        density.setTextSize(13);
-        density.setMinHeight(dp(48));
-        density.setPadding(dp(8), dp(4), dp(8), dp(4));
+        Button density = profileSelector();
         updateAppDensityLabel(density, app);
         density.setOnClickListener(view -> showAppDensityMenu(density, app));
         addEqual(actions, density);
-        Button remove = performanceOption(R.string.perf_mode_remove, () -> {
+        ImageButton remove = new ImageButton(this);
+        remove.setImageResource(R.drawable.ic_remove_profile);
+        remove.setColorFilter(muted);
+        remove.setBackground(controlBackground(true));
+        remove.setContentDescription(getString(R.string.perf_mode_remove, name.getText()));
+        remove.setTooltipText(remove.getContentDescription());
+        remove.setOnClickListener(view -> {
             PerformanceProfiles.remove(settings, app);
             showPage(Page.PERF_MODE);
         });
-        LinearLayout.LayoutParams removeLayout = new LinearLayout.LayoutParams(-2, -2);
+        LinearLayout.LayoutParams removeLayout = new LinearLayout.LayoutParams(dp(48), dp(48));
         removeLayout.setMarginStart(dp(6));
-        actions.addView(remove, removeLayout);
+        (narrow ? identity : actions).addView(remove, removeLayout);
         LinearLayout.LayoutParams actionsLayout = narrow ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 2.4f);
         if (narrow) actionsLayout.topMargin = dp(8);
@@ -522,6 +524,22 @@ public final class SetupActivity extends Activity {
         row.addView(actions, actionsLayout);
         card.addView(row);
         addRow(card, 8);
+    }
+
+    private Button profileSelector() {
+        Button button = createControl();
+        button.setTextSize(13);
+        button.setMinHeight(dp(52));
+        button.setIncludeFontPadding(false);
+        button.setPaddingRelative(dp(9), dp(5), dp(6), dp(5));
+        return button;
+    }
+
+    private void profileLabel(Button button, int title, CharSequence value) {
+        setChoiceLabel(button, title, value);
+        button.setCompoundDrawablePadding(dp(2));
+        button.getCompoundDrawablesRelative()[2].setBounds(0, 0, dp(14), dp(14));
+        button.setCompoundDrawablesRelative(null, null, button.getCompoundDrawablesRelative()[2], null);
     }
 
     private Drawable profileAppIcon(String app) {
@@ -587,7 +605,7 @@ public final class SetupActivity extends Activity {
 
     private void updateAppDensityLabel(Button button, String app) {
         int dpi = AppDisplayDensity.get(settings, app);
-        setChoiceLabel(button, R.string.app_density, dpi > 0
+        profileLabel(button, R.string.app_density, dpi > 0
                 ? getString(R.string.app_density_value, dpi) : getString(R.string.app_density_default));
     }
 
@@ -643,7 +661,10 @@ public final class SetupActivity extends Activity {
     }
 
     private void updateAppModeLabel(Button button, String app, PerformanceProfiles.Control control) {
-        setChoiceLabel(button, control.title, getText(control.label(control.mode(settings, app))));
+        int mode = control.mode(settings, app);
+        CharSequence value = control == PerformanceProfiles.Control.PERFORMANCE && mode == 2
+                ? getText(R.string.perf_mode_high_short) : getText(control.label(mode));
+        profileLabel(button, control.title, value);
     }
 
     private void showAppModeMenu(Button anchor, String app, PerformanceProfiles.Control control) {

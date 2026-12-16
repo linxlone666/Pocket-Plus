@@ -392,7 +392,8 @@
     <string name="perf_mode_add">+ Add application</string>
     <string name="perf_mode_no_profiles">Add an application to set its performance, fan mode, or display density.</string>
     <string name="perf_mode_no_apps">Every launchable app already has a profile.</string>
-    <string name="perf_mode_remove">Remove</string>
+    <string name="perf_mode_remove">Remove profile for %1$s</string>
+    <string name="perf_mode_high_short">High</string>
     <string name="perf_mode_system">System</string>
     <string name="perf_mode_performance">Performance</string>
     <string name="perf_mode_fan">Fan</string>

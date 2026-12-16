@@ -72,18 +72,20 @@ final class PerformanceProfiles {
 
     private final Context context;
     private final SharedPreferences settings;
-    private final RetroidFirmware firmware = new RetroidFirmware();
-    private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
+    private final RetroidFirmware firmware;
+    private final ScheduledThreadPoolExecutor worker;
     private ScheduledFuture<?> pending;
     private String foregroundPackage;
     private int lastFan = SYSTEM;
     private int lastPerformance = SYSTEM;
     private boolean configured;
 
-    PerformanceProfiles(Context context, SharedPreferences settings) {
+    PerformanceProfiles(Context context, SharedPreferences settings,
+            ScheduledThreadPoolExecutor worker, RetroidFirmware firmware) {
+        this.worker = worker;
+        this.firmware = firmware;
         this.context = context;
         this.settings = settings;
-        worker.setRemoveOnCancelPolicy(true);
         configured = !packages(settings).isEmpty();
     }
 
@@ -138,7 +140,7 @@ final class PerformanceProfiles {
     private void applyForegroundProfile() {
         if (!Settings.System.canWrite(context) || !context.getSystemService(PowerManager.class).isInteractive()
                 || context.getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
-        String activity = firmware.foregroundActivity();
+        String activity = firmware.profileForeground();
         int slash = activity.indexOf('/');
         if (slash <= 0) return;
         String app = activity.substring(0, slash);
@@ -176,7 +178,6 @@ final class PerformanceProfiles {
             restore(Control.FAN);
             restore(Control.PERFORMANCE);
         });
-        worker.shutdown();
     }
 
     private boolean restore(Control control) {

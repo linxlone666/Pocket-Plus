@@ -32,6 +32,20 @@ final class NavigationPanel extends LinearLayout {
     private final int foreground;
     private final int accent;
     private final List<View> actionTiles = new ArrayList<>();
+    private LinearLayout menuRow;
+    private Typeface inter;
+    private Runnable pendingPress;
+
+    private Typeface inter() {
+        if (inter == null) inter = getResources().getFont(R.font.inter);
+        return inter;
+    }
+
+    private void cancelPress() {
+        if (pendingPress != null) removeCallbacks(pendingPress);
+        pendingPress = null;
+        pendingQuickTile = null;
+    }
     private boolean compact;
     private final SparseArray<View> shortcutViews = new SparseArray<>();
     private Runnable outside;
@@ -111,7 +125,7 @@ final class NavigationPanel extends LinearLayout {
         shortcutViews.clear();
         removeAllViews();
         actionTiles.clear();
-        pendingQuickTile = null;
+        cancelPress();
         firstChoice = null;
         currentChoice = null;
         header = new LinearLayout(getContext());
@@ -128,7 +142,7 @@ final class NavigationPanel extends LinearLayout {
         }
         heading.setAccessibilityHeading(true);
         heading.setText(title);
-        heading.setTypeface(heading.getResources().getFont(R.font.inter), Typeface.BOLD);
+        heading.setTypeface(inter(), Typeface.BOLD);
         header.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         if (detail != 0) {
             TextView hint = label(12);
@@ -220,6 +234,8 @@ final class NavigationPanel extends LinearLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelPress();
+        menuRow = null;
         resetQuickReveal();
         super.onDetachedFromWindow();
     }
@@ -286,7 +302,8 @@ final class NavigationPanel extends LinearLayout {
         if (pendingQuickTile != null) return;
         pendingQuickTile = tile;
         pulse(tile);
-        postDelayed(() -> {
+        pendingPress = () -> {
+            pendingPress = null;
             if (pendingQuickTile != tile) return;
             pendingQuickTile = null;
             if (!tile.isAttachedToWindow()) return;
@@ -300,7 +317,8 @@ final class NavigationPanel extends LinearLayout {
             } finally {
                 pressedQuickBounds = null;
             }
-        }, compact ? 55 : 105);
+        };
+        postDelayed(pendingPress, compact ? 55 : 105);
     }
 
     private void pulse(View view) {
@@ -330,7 +348,19 @@ final class NavigationPanel extends LinearLayout {
         // The pane title remains available to accessibility services.
         header.setVisibility(GONE);
         setPadding(dp(6), dp(4), dp(6), dp(4));
-        addActionRow(keys, labels, actions, -1, false, icons, null);
+        // Only the root menu is static. Folder status and picker rows are dynamic.
+        if (title == R.string.navigation_menu && menuRow != null) {
+            if (menuRow.getParent() instanceof LinearLayout) {
+                ((LinearLayout) menuRow.getParent()).removeView(menuRow);
+            }
+            addView(menuRow);
+            for (int i = 0; i < menuRow.getChildCount(); i++) {
+                actionTiles.add(menuRow.getChildAt(i));
+            }
+            return;
+        }
+        View[] tiles = addActionRow(keys, labels, actions, -1, false, icons, null);
+        if (title == R.string.navigation_menu) menuRow = (LinearLayout) tiles[0].getParent();
     }
 
     void setBackAction(int text, Runnable action) {
@@ -555,7 +585,7 @@ final class NavigationPanel extends LinearLayout {
                 } else {
                     TextView key = label(12);
                     key.setText(keys[i]);
-                    key.setTypeface(key.getResources().getFont(R.font.inter), Typeface.BOLD);
+                    key.setTypeface(inter(), Typeface.BOLD);
                     tile.addView(key, new LayoutParams(dp(32), LayoutParams.WRAP_CONTENT));
                 }
             }
@@ -576,7 +606,7 @@ final class NavigationPanel extends LinearLayout {
             int status = statusRow ? statuses[i] : 0;
             action.setText(labels[i]);
             if (folderRow || statusRow) {
-                action.setTypeface(action.getResources().getFont(R.font.inter), Typeface.BOLD);
+                action.setTypeface(inter(), Typeface.BOLD);
             }
             if (statusRow) {
                 LinearLayout copy = new LinearLayout(getContext());
@@ -636,7 +666,7 @@ final class NavigationPanel extends LinearLayout {
         badge.setMaxLines(1);
         badge.setText(key);
         badge.setGravity(Gravity.CENTER);
-        badge.setTypeface(badge.getResources().getFont(R.font.inter), Typeface.BOLD);
+        badge.setTypeface(inter(), Typeface.BOLD);
         badge.setPadding(dp(4), 0, dp(4), 0);
         badge.setMinimumWidth(dp(19));
         badge.setMinimumHeight(dp(19));

@@ -35,6 +35,17 @@ final class PerformanceHud {
         private static final ColorFilter DARK_OUTLINE = new PorterDuffColorFilter(0xff000000, PorterDuff.Mode.SRC_IN);
         private static final ColorFilter LIGHT_OUTLINE = new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN);
         private final Paint outline = new Paint();
+        private FrameTimeGraph activeGraph;
+
+        // Graph samples change the line, never the span's measured width.
+        boolean updateGraph(float[] history) {
+            if (activeGraph == null) return false;
+            if (!Arrays.equals(activeGraph.history, history)) {
+                activeGraph.history = history;
+                invalidate();
+            }
+            return true;
+        }
 
         Panel(Context context) {
             super(context);
@@ -90,13 +101,16 @@ final class PerformanceHud {
             shape.setCornerRadius(dp(context, 8));
             panel.setBackground(shape);
         }
-        panel.setTextColor(OverlayView.statusColor(context, theme, dark));
+        int textColor = OverlayView.statusColor(context, theme, dark);
+        if (panel.getCurrentTextColor() != textColor) panel.setTextColor(textColor);
         panel.setDarkTheme(dark);
 
         boolean grid = style == OverlaySettings.PERFORMANCE_TOP_GRID;
         boolean inline = grid || style == OverlaySettings.PERFORMANCE_INLINE;
         if (panel.getBackground() instanceof GradientDrawable) {
-            ((GradientDrawable) panel.getBackground()).setCornerRadius(grid ? 0 : dp(context, 8));
+            GradientDrawable shape = (GradientDrawable) panel.getBackground();
+            float radius = grid ? 0 : dp(context, 8);
+            if (shape.getCornerRadius() != radius) shape.setCornerRadius(radius);
         }
         boolean fullList = style == OverlaySettings.PERFORMANCE_FULL_LIST;
         int ramFormat = OverlaySettings.ramFormat(settings);
@@ -143,11 +157,14 @@ final class PerformanceHud {
         if (Math.abs(panel.getTextSize() - size) > 0.1f) {
             panel.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
         }
-        int presentation = Objects.hash(dark, ramFormat, fanFormat, style, showFrameTimeGraph, Arrays.hashCode(history),
+        int presentation = Objects.hash(dark, ramFormat, fanFormat, style, showFrameTimeGraph, metrics,
                 OverlaySettings.ramDecimals(settings), OverlaySettings.temperatureDecimals(settings));
         if (!TextUtils.equals(panel.getText(), text) || !Integer.valueOf(presentation).equals(panel.getTag())) {
             panel.setText(text);
+            panel.activeGraph = graph;
             panel.setTag(presentation);
+        } else {
+            panel.updateGraph(history);
         }
     }
 
@@ -406,6 +423,9 @@ final class PerformanceHud {
         private final int color;
         private final boolean battery, divider;
         private final FrameTimeGraph graph;
+        private float measuredSize = -1;
+        private float labelWidth, valueWidth;
+        private int cellWidth;
 
         GridCell(String label, GridValue value, GridValue reserve, int color, boolean battery,
                 boolean divider, FrameTimeGraph graph) {
@@ -422,9 +442,16 @@ final class PerformanceHud {
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
             float size = paint.getTextSize();
             if (metrics != null) paint.getFontMetricsInt(metrics);
+            // Each cell owns immutable content and uses the panel's fixed monospace
+            // typeface. Only the fitting pass changes its text size.
+            if (measuredSize == size) return cellWidth;
+            measuredSize = size;
+            labelWidth = paint.measureText(label);
+            valueWidth = value.width(paint);
             float graphWidth = graph == null ? 0 : graph.width(paint) + size * 1.15f;
-            return (int) Math.ceil(paint.measureText(label) + Math.max(value.width(paint),
+            cellWidth = (int) Math.ceil(labelWidth + Math.max(valueWidth,
                     reserve.width(paint)) + size * 1.3f + graphWidth);
+            return cellWidth;
         }
 
         @Override
@@ -437,11 +464,12 @@ final class PerformanceHud {
             paint.setColor(color);
             canvas.drawText(label, x + size * .43f, y, paint);
             paint.setColor(ink);
+            int width = getSize(paint, text, start, end, null);
             if (battery) {
-                float left = x + size * .88f + paint.measureText(label);
+                float left = x + size * .88f + labelWidth;
                 value.draw(canvas, left, y, paint);
             } else {
-                float right = x + getSize(paint, text, start, end, null) - size * .43f;
+                float right = x + width - size * .43f;
                 if (graph != null) {
                     right -= graph.width(paint);
                     if (drawingFill) {
@@ -451,7 +479,7 @@ final class PerformanceHud {
                     }
                     right -= size * 1.15f;
                 }
-                value.draw(canvas, right - value.width(paint), y, paint);
+                value.draw(canvas, right - valueWidth, y, paint);
             }
         }
     }
@@ -465,7 +493,7 @@ final class PerformanceHud {
     private static final class FrameTimeGraph extends ReplacementSpan {
         private static final float SCALE_MILLIS = 1000f / 15;
         private static final float TARGET_MILLIS = 1000f / 60;
-        private final float[] history;
+        private float[] history;
         private final int color;
         private final boolean wide;
         private final Path line = new Path();

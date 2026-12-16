@@ -294,6 +294,7 @@ final class StickLighting {
                 checked -> { if (!updating[0]) setStickPower(true, checked); });
         Switch link = compact ? new Switch(ui) : new AppText.Toggle(ui);
         link.setText(compact ? R.string.navigation_lighting_link_short : R.string.navigation_lighting_link);
+        link.setMaxLines(1);
         link.setTextColor(panel.foregroundColor());
         link.setMinHeight(dp(ui, compact ? 27 : 36));
         options.addView(link, new LinearLayout.LayoutParams(-1, -2));

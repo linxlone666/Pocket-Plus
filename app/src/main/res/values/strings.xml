@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="brand_title">Pocket+</string>
     <string name="app_name">Pocket+</string>
     <string name="service_description">Listens for controller shortcuts and sends taps or swipes in Recent apps. The service does not read screen content.</string>
     <string name="overlay_page">Quick Adjust</string>
@@ -53,7 +54,7 @@
     <string name="navigation_fan_mode">Fan mode</string>
     <string name="navigation_refresh_60">60 Hz</string>
     <string name="navigation_refresh_120">120 Hz</string>
-    <string name="navigation_performance_mode">Perf mode</string>
+    <string name="navigation_performance_mode">Performance mode</string>
     <string name="navigation_fan_off">Off</string>
     <string name="navigation_fan_quiet">Quiet</string>
     <string name="navigation_fan_smart">Smart</string>
@@ -210,6 +211,8 @@
     <string name="performance_batt">BAT</string>
     <string name="performance_fan">FAN</string>
     <string name="performance_charge_time">%1$02d:%2$02d to full</string>
+    <string name="performance_charge_time_to_80">%1$02d:%2$02d to 80%%</string>
+    <string name="performance_charge_limit_reached">80% charged</string>
     <string name="performance_battery_full">Full</string>
     <string name="performance_runtime">%1$02d:%2$02d</string>
     <string name="settings_page">Settings</string>
@@ -259,7 +262,7 @@
     <string name="brightness_permission">Brightness controls</string>
     <string name="brightness_detail">Adjust screen brightness using your controller.</string>
     <string name="permission_allowed">Allowed</string>
-    <string name="permission_needed">Action needed</string>
+    <string name="permission_needed">Set up</string>
     <string name="permissions_prompt">Review permissions in Settings</string>
     <string name="brightness_permission_needed">Allow brightness changes in Pocket+.</string>
     <string-array name="overlay_sizes">
@@ -468,4 +471,16 @@
     <string name="app_density_tablet">%1$d dpi (Tablet)</string>
     <string name="app_density_custom">Custom DPI</string>
     <string name="app_density_range">Enter a value from %1$d to %2$d dpi.</string>
+    <string name="keyboard_size">Keyboard size</string>
+    <string name="keyboard_width">Width</string>
+    <string name="keyboard_height">Key height</string>
+    <string name="keyboard_scale_value">%1$s · %2$d%%</string>
+    <string name="keyboard_size_value">Keyboard size · %1$d%% wide, %2$d%% tall</string>
+    <string name="keyboard_history">Clipboard history</string>
+    <string name="keyboard_history_info">Hold Paste to see the last six copied texts. Pocket Keyboard keeps them in memory for up to one hour while selected. Turning history off clears the list.</string>
+    <string name="keyboard_history_start">Turn on history</string>
+    <string name="keyboard_history_empty">Copy text to see it here. Hold an item to remove it.</string>
+    <string name="keyboard_history_clear">Clear history</string>
+    <string name="keyboard_history_paste">Paste. Hold for clipboard history.</string>
+    <string name="keyboard_back">Back to keys</string>
 </resources>

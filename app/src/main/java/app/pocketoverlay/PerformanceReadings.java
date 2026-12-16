@@ -8,6 +8,7 @@ import android.hardware.display.DisplayManager;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Display;
 
 import java.util.EnumMap;
@@ -245,14 +246,29 @@ final class PerformanceReadings {
             if (level == scale) {
                 return context.getString(R.string.performance_battery_full);
             }
-            capacity = charge * ((scale - level) / (double) level);
+            boolean limitAt80 = Settings.System.getInt(context.getContentResolver(),
+                    "percent_80_charge_limit", 0) == 1;
+            int targetLevel = limitAt80 ? Math.round(scale * 0.8f) : scale;
+            if (level >= targetLevel) {
+                return limitAt80 ? context.getString(R.string.performance_charge_limit_reached)
+                        : context.getString(R.string.performance_battery_full);
+            }
+            capacity = charge * ((targetLevel - level) / (double) level);
+            if (limitAt80) {
+                return formatBatteryTime(Math.max(1, Math.round(60 * capacity / rate)), true, true);
+            }
         }
         return formatBatteryTime(Math.max(1, Math.round(60 * capacity / rate)), charging);
     }
 
     private String formatBatteryTime(long minutes, boolean charging) {
-        return context.getString(charging ? R.string.performance_charge_time : R.string.performance_runtime,
-                minutes / 60, minutes % 60);
+        return formatBatteryTime(minutes, charging, false);
+    }
+
+    private String formatBatteryTime(long minutes, boolean charging, boolean limitedTo80) {
+        int format = !charging ? R.string.performance_runtime
+                : limitedTo80 ? R.string.performance_charge_time_to_80 : R.string.performance_charge_time;
+        return context.getString(format, minutes / 60, minutes % 60);
     }
 
     private static int extra(Intent battery, String name) {

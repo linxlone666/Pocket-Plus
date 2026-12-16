@@ -2,17 +2,17 @@
 <resources>
     <style name="PocketOverlayTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/inter</item>
-        <item name="android:colorAccent">#D7C6FC</item>
-        <item name="android:windowBackground">#17151D</item>
-        <item name="android:statusBarColor">#17151D</item>
-        <item name="android:navigationBarColor">#17151D</item>
+        <item name="android:colorAccent">#9ECBFF</item>
+        <item name="android:windowBackground">#101318</item>
+        <item name="android:statusBarColor">#101318</item>
+        <item name="android:navigationBarColor">#101318</item>
     </style>
     <style name="PocketOverlayLightTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">@font/inter</item>
-        <item name="android:colorAccent">#5B4179</item>
-        <item name="android:windowBackground">#FBF7FF</item>
-        <item name="android:statusBarColor">#FBF7FF</item>
-        <item name="android:navigationBarColor">#FBF7FF</item>
+        <item name="android:colorAccent">#175DA2</item>
+        <item name="android:windowBackground">#F5F7FB</item>
+        <item name="android:statusBarColor">#F5F7FB</item>
+        <item name="android:navigationBarColor">#F5F7FB</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>

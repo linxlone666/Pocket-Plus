@@ -106,11 +106,10 @@ public final class SetupActivity extends Activity {
     private SharedPreferences settings;
     private LinearLayout content;
     private ScrollView scroll;
-    private TextView overlayTab;
-    private TextView performanceTab;
-    private TextView perfModeTab;
-    private TextView lightingTab;
-    private TextView remapTab;
+    private final EnumMap<Page, TextView> tabs = new EnumMap<>(Page.class);
+    private final List<TextView> tabOrder = new ArrayList<>();
+    private final int[] pageOffsets = new int[Page.values().length];
+    private boolean horizontalTabs;
     private RemapDiagram remapDiagram;
     private Bitmap remapArtwork;
     private Bitmap physicalRemapArtwork;
@@ -120,9 +119,6 @@ public final class SetupActivity extends Activity {
     private StickLighting lighting;
     private LinearLayout lightingControls;
     private Button homeProtection;
-    private TextView settingsTab;
-    private TextView aboutTab;
-    private TextView colorTab;
     private TextView colorStatus;
     private DisplayColor displayColor;
     private SeekBar saturationSlider, temperatureSlider;
@@ -164,12 +160,16 @@ public final class SetupActivity extends Activity {
     private Switch faceSwapToggle;
     private TextView faceSwapStatus;
     private final Runnable remapChanged = this::updateRemapControls;
+    private Switch historyToggle;
     private Switch performanceEnabled;
     private Runnable refreshPerformancePreset;
     private Button[] performanceLayouts;
     private Button performancePin;
     private PerformanceStatus performanceStatus;
     private final SharedPreferences.OnSharedPreferenceChangeListener performanceState = (prefs, key) -> {
+        if (historyToggle != null && KeyboardHistory.ENABLED.equals(key)) {
+            historyToggle.setChecked(prefs.getBoolean(key, false));
+        }
         if (performanceStatus != null && key != null && key.startsWith("performance_")) {
             performanceStatus.render();
         }
@@ -192,11 +192,13 @@ public final class SetupActivity extends Activity {
 
     private static final class PermissionCard {
         final TextView status;
-        final Button action;
+        final View row;
+        final int actionText;
 
-        PermissionCard(TextView status, Button action) {
+        PermissionCard(TextView status, View row, int actionText) {
             this.status = status;
-            this.action = action;
+            this.row = row;
+            this.actionText = actionText;
         }
     }
 
@@ -208,21 +210,35 @@ public final class SetupActivity extends Activity {
         LinearLayout shell = new LinearLayout(this);
         shell.setBackgroundColor(background);
         shell.setBaselineAligned(false);
-        boolean compact = getResources().getConfiguration().screenWidthDp < 520;
+        int width = getResources().getConfiguration().screenWidthDp;
+        horizontalTabs = width < 600;
+        shell.setOrientation(horizontalTabs ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        shell.addView(createSidebar(compact), new LinearLayout.LayoutParams(dp(compact ? 108 : 174), -1));
+        scroll.setDefaultFocusHighlightEnabled(false);
+        shell.addView(createNavigation(), horizontalTabs
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(dp(width >= 760 ? 184 : 168), -1));
         View railEdge = new View(this);
         railEdge.setBackgroundColor((muted & 0x00ffffff) | 0x26000000);
-        shell.addView(railEdge, new LinearLayout.LayoutParams(dp(1), -1));
-        shell.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
+        shell.addView(railEdge, horizontalTabs ? new LinearLayout.LayoutParams(-1, dp(1))
+                : new LinearLayout.LayoutParams(dp(1), -1));
+        shell.addView(scroll, horizontalTabs ? new LinearLayout.LayoutParams(-1, 0, 1)
+                : new LinearLayout.LayoutParams(0, -1, 1));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        int padding = dp(compact ? 14 : 24);
-        content.setPadding(padding, padding, padding, padding);
+        int padding = dp(horizontalTabs ? 16 : width < 760 ? 18 : 24);
+        content.setPadding(padding, dp(16), padding, padding);
         scroll.addView(content);
+        if (state != null) {
+            int[] saved = state.getIntArray("page_offsets");
+            if (saved != null && saved.length == pageOffsets.length) {
+                System.arraycopy(saved, 0, pageOffsets, 0, saved.length);
+            }
+        }
         showPage(state == null ? Page.OVERLAY : Page.values()[state.getInt(SELECTED_PAGE)]);
         setContentView(shell);
+        if (!shell.isInTouchMode()) tabs.get(page).requestFocus();
         settings.registerOnSharedPreferenceChangeListener(performanceState);
     }
 
@@ -242,13 +258,13 @@ public final class SetupActivity extends Activity {
             selection = getColor(dark ? android.R.color.system_accent2_700 : android.R.color.system_accent2_200);
         } else {
             setTheme(dark ? R.style.PocketOverlayTheme : R.style.PocketOverlayLightTheme);
-            background = dark ? 0xff17151d : 0xfffbf7ff;
-            sidebarColor = dark ? 0xff211e29 : 0xffeee7f4;
-            surface = dark ? 0xff292532 : 0xfff2ebf7;
-            accent = dark ? 0xffd7c6fc : 0xff5b4179;
-            textColor = dark ? 0xfff4eefb : 0xff211929;
-            muted = dark ? 0xffc0b5ca : 0xff5c5066;
-            selection = dark ? 0xff3c304e : 0xffe8d9f9;
+            background = dark ? 0xff101318 : 0xfff5f7fb;
+            sidebarColor = dark ? 0xff171b22 : 0xffeaf0f7;
+            surface = dark ? 0xff1e242d : 0xffffffff;
+            accent = dark ? 0xff9ecbff : 0xff175da2;
+            textColor = dark ? 0xfff1f5fb : 0xff142133;
+            muted = dark ? 0xffafbaca : 0xff4e5e70;
+            selection = dark ? 0xff243c56 : 0xffd9eaff;
         }
     }
 
@@ -256,10 +272,13 @@ public final class SetupActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt(SELECTED_PAGE, page.ordinal());
+        pageOffsets[page.ordinal()] = scroll.getScrollY();
+        state.putIntArray("page_offsets", pageOffsets.clone());
     }
 
     private void showPage(Page selected) {
         boolean changedTab = page != null && page != selected;
+        if (page != null) pageOffsets[page.ordinal()] = scroll.getScrollY();
         UiMotion.reset(content);
         closeLightingPage();
         if (performanceStatus != null) {
@@ -279,6 +298,7 @@ public final class SetupActivity extends Activity {
         gamepadTest = null;
         faceSwapToggle = null;
         faceSwapStatus = null;
+        historyToggle = null;
         performanceEnabled = null;
         performancePin = null;
         homeProtection = null;
@@ -294,14 +314,16 @@ public final class SetupActivity extends Activity {
         permissionsPrompt = null;
         colorStatus = null;
         saturationSlider = temperatureSlider = null;
-        overlayTab.setSelected(page == Page.OVERLAY);
-        performanceTab.setSelected(page == Page.PERFORMANCE);
-        perfModeTab.setSelected(page == Page.PERF_MODE);
-        lightingTab.setSelected(page == Page.LIGHTING);
-        remapTab.setSelected(page == Page.REMAP);
-        settingsTab.setSelected(page == Page.SETTINGS);
-        aboutTab.setSelected(page == Page.ABOUT);
-        colorTab.setSelected(page == Page.COLOR);
+        for (Map.Entry<Page, TextView> tab : tabs.entrySet()) {
+            tab.getValue().setSelected(tab.getKey() == selected);
+        }
+        TextView active = tabs.get(selected);
+        content.setAccessibilityPaneTitle(active.getText());
+        active.post(() -> {
+            if (page != selected) return;
+            active.requestRectangleOnScreen(new android.graphics.Rect(0, 0,
+                    active.getWidth(), active.getHeight()), true);
+        });
         switch (page) {
             case OVERLAY: createOverlayPage(); break;
             case PERFORMANCE: createPerformancePage(); break;
@@ -313,42 +335,24 @@ public final class SetupActivity extends Activity {
             case COLOR: createDisplayColorPage(); break;
         }
         updatePermissions();
-        scroll.scrollTo(0, 0);
+        // Wait for the new page's measured height before clamping the saved position.
+        scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                    int oldL, int oldT, int oldR, int oldB) {
+                scroll.removeOnLayoutChangeListener(this);
+                if (page == selected) scroll.scrollTo(0, pageOffsets[selected.ordinal()]);
+            }
+        });
         if (changedTab) UiMotion.reveal(content, 0.80f, 5, 155);
     }
 
     private static final int PAGE_OPENING_GAP = 12;
 
     private void addPageHeading(int title, int summaryText) {
-        LinearLayout heading = new LinearLayout(this);
-        heading.setGravity(Gravity.TOP);
-        heading.setBaselineAligned(false);
-        heading.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable background = rounded(sidebarColor, 14);
-        background.setStroke(dp(1), (muted & 0x00ffffff) | 0x30000000);
-        heading.setBackground(background);
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(page.icon);
-        icon.setImageTintList(ColorStateList.valueOf(accent));
-        icon.setBackground(rounded(selection, 10));
-        icon.setPadding(dp(8), dp(8), dp(8), dp(8));
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        heading.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
-
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        TextView caption = label(title, 25, textColor, true);
+        TextView caption = label(title, horizontalTabs ? 21 : 23, textColor, true);
         caption.setAccessibilityHeading(true);
-        copy.addView(caption);
-        TextView summary = description(summaryText);
-        LinearLayout.LayoutParams summaryLayout = new LinearLayout.LayoutParams(-1, -2);
-        summaryLayout.topMargin = dp(3);
-        copy.addView(summary, summaryLayout);
-        LinearLayout.LayoutParams copyLayout = new LinearLayout.LayoutParams(0, -2, 1);
-        copyLayout.setMarginStart(dp(12));
-        heading.addView(copy, copyLayout);
-        addRow(heading, 0);
+        addRow(caption, 0);
+        addRow(description(summaryText), 4);
     }
 
     private TextView description(int text) {
@@ -358,7 +362,7 @@ public final class SetupActivity extends Activity {
     }
 
     private void addSection(int title, int top) {
-        TextView heading = label(title, 16, accent, true);
+        TextView heading = label(title, 15, textColor, true);
         heading.setAccessibilityHeading(true);
         addRow(heading, top);
     }
@@ -372,9 +376,7 @@ public final class SetupActivity extends Activity {
 
     private void createOverlayPage() {
         addPageHeading(R.string.overlay_page, R.string.setup_intro);
-        permissionsPrompt = addControl();
-        permissionsPrompt.setText(R.string.permissions_prompt);
-        permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
+        addPermissionsPrompt(R.string.permissions_prompt);
         addSection(R.string.preview_section, PAGE_OPENING_GAP);
         LinearLayout previews = new LinearLayout(this);
         boolean sideBySide = getResources().getConfiguration().screenWidthDp >= 760;
@@ -453,10 +455,7 @@ public final class SetupActivity extends Activity {
                 supported ? R.string.perf_mode_description : R.string.navigation_mode_unavailable);
         if (!supported) return;
         AppDisplayDensity.migrate(this, settings);
-        permissionsPrompt = createControl();
-        permissionsPrompt.setText(R.string.perf_mode_permission);
-        permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
-        addRow(permissionsPrompt, PAGE_OPENING_GAP);
+        addPermissionsPrompt(R.string.perf_mode_permission);
         Button addApp = createPageButton(R.string.perf_mode_add, this::chooseProfileApp);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.addView(addApp, new LinearLayout.LayoutParams(-2, -2));
@@ -504,7 +503,7 @@ public final class SetupActivity extends Activity {
         }
         Button density = createControl();
         density.setTextSize(13);
-        density.setMinHeight(dp(42));
+        density.setMinHeight(dp(48));
         density.setPadding(dp(8), dp(4), dp(8), dp(4));
         updateAppDensityLabel(density, app);
         density.setOnClickListener(view -> showAppDensityMenu(density, app));
@@ -659,8 +658,13 @@ public final class SetupActivity extends Activity {
         ListPopupWindow popup = new ListPopupWindow(this);
         popup.setAnchorView(anchor);
         popup.setModal(true);
-        popup.setWidth(Math.min(dp(244), Math.max(dp(208), anchor.getWidth())));
-        popup.setBackgroundDrawable(rounded(surface, 12));
+        int available = dp(getResources().getConfiguration().screenWidthDp) - dp(24);
+        popup.setWidth(Math.min(available, Math.min(dp(336), Math.max(dp(248), anchor.getWidth()))));
+        popup.setBackgroundDrawable(rounded(surface, 16));
+        popup.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setOnDismissListener(() -> {
+            if (anchor.isAttachedToWindow() && !anchor.isInTouchMode()) anchor.requestFocus();
+        });
         popup.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, labels));
         popup.setOnItemClickListener((parent, item, position, id) -> {
             control.save(settings, app, position == 0 ? -1 : control.values[position - 1]);
@@ -672,14 +676,16 @@ public final class SetupActivity extends Activity {
         items.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         items.setItemChecked(checked, true);
         ChoicePopup.style(items, sidebarColor, selection, textColor, accent);
+        items.setAccessibilityPaneTitle(getText(control.title));
+        // Recalculate the drop-down height with the styled rows and their new insets.
+        popup.show();
+        popup.setSelection(checked);
         items.setOnKeyListener((view, key, event) -> ChoicePopup.handleController(items, view, event, popup::dismiss));
     }
 
     private void createPerformancePage() {
         addPageHeading(R.string.performance_page, R.string.performance_intro);
-        permissionsPrompt = addControl();
-        permissionsPrompt.setText(R.string.permissions_prompt);
-        permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
+        addPermissionsPrompt(R.string.permissions_prompt);
         performanceEnabled = createToggle(R.string.performance_enable,
                 settings.getBoolean(OverlaySettings.PERFORMANCE_ENABLED, false));
         performanceEnabled.setOnCheckedChangeListener((button, checked) ->
@@ -1024,24 +1030,92 @@ public final class SetupActivity extends Activity {
 
     private AlertDialog showPocketDialog(AlertDialog dialog) {
         Window window = dialog.getWindow();
-        window.setBackgroundDrawable(rounded(surface, 18));
+        // Keep long lists clear of the display edges, even in short landscape windows.
+        window.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(
+                rounded(surface, 16), 0, dp(10), 0, dp(10)));
+        window.setDimAmount(0.52f);
         window.getDecorView().setClipToOutline(true);
         window.setWindowAnimations(UiMotion.enabled(this) ? R.style.PocketDialogMotion : 0);
         dialog.show();
+        int width = getResources().getConfiguration().screenWidthDp;
+
+        Typeface inter = getResources().getFont(R.font.inter);
+        // Some Android skins use a different title view. Leave their native header intact.
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        View header = titleId == 0 ? null : dialog.findViewById(titleId);
+        if (header instanceof TextView) {
+            TextView title = (TextView) header;
+            title.setAccessibilityHeading(true);
+            title.setTextColor(textColor);
+            title.setTypeface(inter, Typeface.BOLD);
+            title.setTextSize(18);
+            title.setSingleLine(false);
+            title.setMaxLines(3);
+        }
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) {
+            message.setTextColor(textColor);
+            message.setTypeface(inter);
+            message.setTextSize(14);
+            message.setLineSpacing(dp(2), 1f);
+        }
+        View custom = dialog.findViewById(android.R.id.custom);
+        // Density, duration and preset editors may be wrapped in a padded frame.
+        while (custom instanceof FrameLayout && ((FrameLayout) custom).getChildCount() == 1) {
+            custom = ((FrameLayout) custom).getChildAt(0);
+        }
+        boolean editor = custom instanceof ScrollView;
+        int preferred = editor ? 422 : dialog.getListView() != null ? 360 : 384;
+        float fontScale = getResources().getConfiguration().fontScale;
+        preferred = Math.round(preferred * Math.max(1f, Math.min(1.25f, fontScale)));
+        window.setLayout(dp(Math.min(preferred, width - 24)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (custom instanceof EditText) {
+            EditText field = (EditText) custom;
+            field.setTextColor(textColor);
+            field.setHintTextColor(muted);
+            field.setTextSize(16);
+            field.setBackground(controlBackground(true, sidebarColor));
+            field.setMinHeight(dp(48));
+            field.setPaddingRelative(dp(14), dp(10), dp(14), dp(10));
+            if (field.getParent() instanceof FrameLayout) {
+                FrameLayout frame = (FrameLayout) field.getParent();
+                frame.setPadding(dp(20), dp(8), dp(20), dp(8));
+            }
+            if (header instanceof TextView) {
+                if (field.getId() == View.NO_ID) field.setId(View.generateViewId());
+                header.setLabelFor(field.getId());
+            }
+        }
         ListView choices = dialog.getListView();
         if (choices != null) {
             ChoicePopup.style(choices, sidebarColor, selection, textColor, accent);
             dialog.setOnKeyListener((popup, key, event) ->
                     ChoicePopup.handleController(choices, dialog.getCurrentFocus(), event, dialog::dismiss));
-            for (int id : new int[]{DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE,
-                    DialogInterface.BUTTON_NEUTRAL}) {
-                Button button = dialog.getButton(id);
-                if (button == null || button.getVisibility() != View.VISIBLE) continue;
-                button.setAllCaps(false);
-                button.setTextColor(id == DialogInterface.BUTTON_POSITIVE ? accent : textColor);
-                button.setBackground(controlBackground(id == DialogInterface.BUTTON_POSITIVE,
-                        id == DialogInterface.BUTTON_POSITIVE ? selection : sidebarColor));
-                button.setMinHeight(dp(42));
+        }
+        for (int id : new int[]{DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE,
+                DialogInterface.BUTTON_NEUTRAL}) {
+            Button button = dialog.getButton(id);
+            if (button == null || button.getVisibility() != View.VISIBLE) continue;
+            boolean primary = id == DialogInterface.BUTTON_POSITIVE;
+            button.setAllCaps(false);
+            button.setTypeface(inter, primary ? Typeface.BOLD : Typeface.NORMAL);
+            button.setLetterSpacing(0);
+            button.setTextSize(14);
+            button.setStateListAnimator(null);
+            button.setBackgroundTintList(null);
+            button.setBackground(new android.graphics.drawable.InsetDrawable(
+                    controlBackground(false, primary ? accent : sidebarColor), 0, dp(4), 0, dp(4)));
+            button.setTextColor(primary ? new ColorStateList(new int[][]{
+                    {android.R.attr.state_focused}, {android.R.attr.state_pressed}, {}
+            }, new int[]{textColor, textColor, background}) : ColorStateList.valueOf(textColor));
+            button.setMinHeight(dp(48));
+            button.setPaddingRelative(dp(12), dp(4), dp(12), dp(4));
+            if (button.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) button.getLayoutParams();
+                params.setMarginStart(dp(4));
+                params.setMarginEnd(dp(4));
+                params.bottomMargin = 0;
+                button.setLayoutParams(params);
             }
         }
         return dialog;
@@ -1191,7 +1265,12 @@ public final class SetupActivity extends Activity {
 
     private FrameLayout insetDialogContent(View child) {
         FrameLayout frame = new FrameLayout(this);
-        frame.setPadding(dp(18), dp(8), dp(18), dp(4));
+        frame.setPadding(dp(20), dp(8), dp(20), dp(8));
+        if (!(child instanceof ScrollView)) {
+            ScrollView scroller = new ScrollView(this);
+            scroller.addView(child, new ScrollView.LayoutParams(-1, -2));
+            child = scroller;
+        }
         frame.addView(child, new FrameLayout.LayoutParams(-1, -2));
         return frame;
     }
@@ -1199,7 +1278,8 @@ public final class SetupActivity extends Activity {
     private void showPerformanceOrder() {
         List<PerformanceGroup> groups = PerformanceGroup.order(settings);
         ScrollView scroller = new ScrollView(this);
-        LinearLayout options = performancePanel();
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
         TextView hint = label(R.string.performance_order_hint, 13, muted, false);
         options.addView(hint);
         LinearLayout rows = new LinearLayout(this);
@@ -1223,7 +1303,7 @@ public final class SetupActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             PerformanceGroup group = groups.get(i);
-            row.setBackground(rounded(background, 8));
+            row.setBackground(rounded(sidebarColor, 8));
             row.setPadding(dp(8), dp(2), dp(4), dp(2));
             TextView number = new AppText.Label(this);
             number.setText(Integer.toString(i + 1));
@@ -1250,6 +1330,8 @@ public final class SetupActivity extends Activity {
                     View next = moved.getChildAt(direction < 0 ? 2 : 3);
                     (next.isEnabled() ? next : moved.getChildAt(direction < 0 ? 3 : 2)).requestFocus();
                 });
+                arrow.setAlpha(arrow.isEnabled() ? 1f : .38f);
+                arrow.setPadding(0, 0, 0, 0);
                 arrow.setMinHeight(dp(44));
                 arrow.setMinimumWidth(0);
                 LinearLayout.LayoutParams arrowLayout = new LinearLayout.LayoutParams(dp(46), dp(44));
@@ -1257,7 +1339,7 @@ public final class SetupActivity extends Activity {
                 row.addView(arrow, arrowLayout);
             }
             LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-            rowLayout.topMargin = dp(7);
+            rowLayout.topMargin = dp(4);
             rows.addView(row, rowLayout);
         }
     }
@@ -1503,9 +1585,7 @@ public final class SetupActivity extends Activity {
 
     private void createRemapPage() {
         addPageHeading(R.string.remap_page, R.string.remap_hint);
-        permissionsPrompt = addControl();
-        permissionsPrompt.setText(R.string.permissions_prompt);
-        permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
+        addPermissionsPrompt(R.string.permissions_prompt);
 
         if (controllerRemap == null) {
             controllerRemap = ControllerRemap.acquire(this, settings);
@@ -1856,9 +1936,7 @@ public final class SetupActivity extends Activity {
         addPageHeading(R.string.lighting_page,
                 supported ? R.string.lighting_page_hint : R.string.navigation_mode_unavailable);
         if (!supported) return;
-        permissionsPrompt = addControl();
-        permissionsPrompt.setText(R.string.permissions_prompt);
-        permissionsPrompt.setOnClickListener(view -> showPage(Page.SETTINGS));
+        addPermissionsPrompt(R.string.permissions_prompt);
         lighting = StickLighting.acquire(this, settings, new Handler(Looper.getMainLooper()));
         lighting.refreshSettings();
         lightingControls = new LinearLayout(this);
@@ -1885,6 +1963,18 @@ public final class SetupActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if ((key == KeyEvent.KEYCODE_BUTTON_L1 || key == KeyEvent.KEYCODE_BUTTON_R1)
+                && recordingDialog == null && !(getCurrentFocus() instanceof EditText)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                int index = tabOrder.indexOf(tabs.get(page));
+                int step = key == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1;
+                TextView next = tabOrder.get(Math.floorMod(index + step, tabOrder.size()));
+                next.requestFocus();
+                next.performClick();
+            }
+            return true;
+        }
         View focused = lightingControls == null ? null : lightingControls.findFocus();
         if (focused != null && event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
@@ -2007,6 +2097,53 @@ public final class SetupActivity extends Activity {
         configureChoice(button, title, key, fallback.ordinal(), values, labels, null);
     }
 
+    private void showKeyboardSize(Button button) {
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        SeekBar width = keyboardScaleSlider(options, R.string.keyboard_width, PocketKeyboard.WIDTH, 65, 100);
+        SeekBar height = keyboardScaleSlider(options, R.string.keyboard_height, PocketKeyboard.HEIGHT, 75, 140);
+        AlertDialog dialog = showPocketDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.keyboard_size)
+                .setView(insetDialogContent(options))
+                .setNeutralButton(R.string.performance_default, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.save, (popup, which) -> {
+                    settings.edit().putInt(PocketKeyboard.WIDTH, width.getProgress())
+                            .putInt(PocketKeyboard.HEIGHT, height.getProgress()).apply();
+                    updateKeyboardSize(button);
+                }));
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            width.setProgress(100);
+            height.setProgress(100);
+        });
+    }
+
+    private SeekBar keyboardScaleSlider(LinearLayout options, int title, String key, int min, int max) {
+        TextView value = label(title, 14, textColor, true);
+        options.addView(value);
+        SeekBar slider = new SeekBar(this);
+        slider.setMin(min);
+        slider.setMax(max);
+        slider.setKeyProgressIncrement(1);
+        slider.setContentDescription(getString(title));
+        slider.setProgress(settings.getInt(key, 100));
+        value.setText(getString(R.string.keyboard_scale_value, getString(title), slider.getProgress()));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                value.setText(getString(R.string.keyboard_scale_value, getString(title), progress));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        options.addView(slider, new LinearLayout.LayoutParams(-1, dp(48)));
+        return slider;
+    }
+
+    private void updateKeyboardSize(Button button) {
+        button.setText(getString(R.string.keyboard_size_value, settings.getInt(PocketKeyboard.WIDTH, 100),
+                settings.getInt(PocketKeyboard.HEIGHT, 100)));
+    }
+
     private void addKeyboardSettings() {
         addSection(R.string.keyboard_name, 20);
         addRow(description(R.string.keyboard_setup), 4);
@@ -2016,6 +2153,12 @@ public final class SetupActivity extends Activity {
         addActionItem(actions, createPageButton(R.string.keyboard_choose,
                 () -> getSystemService(InputMethodManager.class).showInputMethodPicker()));
         addRow(actions, 8);
+        Button size = createControl();
+        updateKeyboardSize(size);
+        size.setOnClickListener(view -> showKeyboardSize(size));
+        addRow(size, 8);
+        historyToggle = addToggle(R.string.keyboard_history, KeyboardHistory.ENABLED, false);
+        addRow(description(R.string.keyboard_history_info), 6);
         EditText sample = new AppText.Field(this);
         sample.setHint(R.string.keyboard_try);
         sample.setSingleLine(true);
@@ -2060,6 +2203,24 @@ public final class SetupActivity extends Activity {
         item.setMarginStart(dp(9));
         row.addView(name, item);
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addPermissionsPrompt(int title) {
+        permissionsPrompt = createControl();
+        permissionsPrompt.setText(title);
+        permissionsPrompt.setTextColor(accent);
+        permissionsPrompt.setBackground(controlBackground(false, sidebarColor));
+        Drawable arrow = getDrawable(R.drawable.ic_setting_chevron).mutate();
+        arrow.setTint(accent);
+        permissionsPrompt.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
+        permissionsPrompt.setCompoundDrawablePadding(dp(10));
+        permissionsPrompt.setOnClickListener(view -> showPermissions());
+        addRow(permissionsPrompt, PAGE_OPENING_GAP);
+    }
+
+    private void showPermissions() {
+        pageOffsets[Page.SETTINGS.ordinal()] = 0;
+        showPage(Page.SETTINGS);
     }
 
     private void createSettingsPage() {
@@ -2491,127 +2652,128 @@ public final class SetupActivity extends Activity {
     }
 
     private PermissionCard addPermission(int title, int detail, int actionText, Intent intent) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(rounded(surface, 12));
+        boolean stack = getResources().getConfiguration().screenWidthDp < 650
+                || getResources().getConfiguration().fontScale > 1.25f;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(controlBackground());
+        row.setPaddingRelative(dp(14), dp(11), dp(14), dp(11));
+        row.setFocusable(true);
+        row.setOnClickListener(view -> startActivity(intent));
 
-        LinearLayout heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = label(title, 15, textColor, true);
-        LinearLayout.LayoutParams nameLayout = new LinearLayout.LayoutParams(0, -2, 1);
-        nameLayout.setMarginEnd(dp(8));
-        heading.addView(name, nameLayout);
-        TextView status = label(R.string.permission_needed, 12, textColor, true);
-        status.setPadding(dp(10), dp(4), dp(10), dp(4));
-        heading.addView(status, new LinearLayout.LayoutParams(-2, -2));
-        card.addView(heading);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(label(title, 15, textColor, true));
+        TextView description = label(detail, 13, muted, false);
+        description.setPadding(0, dp(3), 0, 0);
+        copy.addView(description);
+        row.addView(copy, stack ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView copy = description(detail);
-        copy.setPadding(0, dp(4), 0, 0);
-        card.addView(copy);
-        Button action = new AppText.Action(this);
-        action.setText(actionText);
-        action.setAllCaps(false);
-        action.setOnClickListener(view -> startActivity(intent));
-        card.addView(action, new LinearLayout.LayoutParams(-2, -2));
-        addRow(card, 8);
-        return new PermissionCard(status, action);
+        TextView status = label(R.string.permission_needed, 13, accent, true);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setCompoundDrawablePadding(dp(6));
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
+        if (stack) layout.topMargin = dp(7);
+        else layout.setMarginStart(dp(14));
+        row.addView(status, layout);
+        addRow(row, 7);
+        return new PermissionCard(status, row, actionText);
     }
 
-    private View createSidebar(boolean compact) {
-        LinearLayout sidebar = new LinearLayout(this);
-        sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setPadding(dp(10), dp(14), dp(10), dp(14));
-        sidebar.setBackgroundColor(sidebarColor);
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        header.setGravity(compact ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
-        header.setPaddingRelative(compact ? 0 : dp(8), dp(4), 0, dp(4));
-        header.setMinimumHeight(dp(42));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.mipmap.ic_launcher);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int markSize = dp(26);
-        header.addView(mark, new LinearLayout.LayoutParams(markSize, markSize));
-        TextView brand = label(R.string.app_name, 15, textColor, true);
-        brand.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams brandLayout = new LinearLayout.LayoutParams(-2, -2);
-        if (compact) brandLayout.topMargin = dp(3);
-        else brandLayout.setMarginStart(dp(8));
-        header.addView(brand, brandLayout);
-        sidebar.addView(header, new LinearLayout.LayoutParams(-1, -2));
-        addSidebarDivider(sidebar, 9, 7);
-
-        overlayTab = addTab(sidebar, R.string.overlay_page, Page.OVERLAY, compact);
-        performanceTab = addTab(sidebar, R.string.performance_page, Page.PERFORMANCE, compact);
-        perfModeTab = addTab(sidebar, R.string.perf_mode_page, Page.PERF_MODE, compact);
-        remapTab = addTab(sidebar, R.string.remap_page, Page.REMAP, compact);
-        lightingTab = addTab(sidebar, R.string.lighting_page, Page.LIGHTING, compact);
-        colorTab = addTab(sidebar, R.string.color_page, Page.COLOR, compact);
-        sidebar.addView(new Space(this), new LinearLayout.LayoutParams(1, dp(8), 1));
-        addSidebarDivider(sidebar, 0, 6);
-        settingsTab = addTab(sidebar, R.string.settings_page, Page.SETTINGS, compact);
-        aboutTab = addTab(sidebar, R.string.about_page, Page.ABOUT, compact);
-
-        ScrollView sideScroll = new ScrollView(this);
-        sideScroll.setFillViewport(true);
-        sideScroll.setVerticalScrollBarEnabled(false);
-        sideScroll.setBackgroundColor(sidebarColor);
-        sideScroll.addView(sidebar);
-        return sideScroll;
-    }
-
-    private void addSidebarDivider(LinearLayout sidebar, int top, int bottom) {
+    private View createNavigation() {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(horizontalTabs ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        menu.setGravity(Gravity.CENTER_VERTICAL);
+        menu.setBaselineAligned(false);
+        menu.setPadding(dp(8), dp(4), dp(8), dp(4));
+        if (!horizontalTabs) {
+            TextView brand = label(R.string.brand_title, 17, textColor, true);
+            brand.setGravity(Gravity.CENTER_VERTICAL);
+            brand.setMinHeight(dp(46));
+            brand.setPaddingRelative(dp(10), 0, dp(6), 0);
+            Drawable mark = getDrawable(R.mipmap.ic_launcher).mutate();
+            mark.setBounds(0, 0, dp(22), dp(22));
+            brand.setCompoundDrawablesRelative(mark, null, null, null);
+            brand.setCompoundDrawablePadding(dp(10));
+            menu.addView(brand, new LinearLayout.LayoutParams(-1, -2));
+        }
+        addTab(menu, R.string.overlay_page, Page.OVERLAY);
+        addTab(menu, R.string.performance_page, Page.PERFORMANCE);
+        addTab(menu, R.string.perf_mode_page, Page.PERF_MODE);
+        addTab(menu, R.string.remap_page, Page.REMAP);
+        addTab(menu, R.string.lighting_page, Page.LIGHTING);
+        addTab(menu, R.string.color_page, Page.COLOR);
+        if (!horizontalTabs) menu.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 1));
         View divider = new View(this);
-        divider.setBackgroundColor((muted & 0x00ffffff) | 0x36000000);
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(1));
-        layout.setMarginStart(dp(9));
-        layout.setMarginEnd(dp(9));
-        layout.topMargin = dp(top);
-        layout.bottomMargin = dp(bottom);
-        sidebar.addView(divider, layout);
+        divider.setBackgroundColor((muted & 0x00ffffff) | 0x42000000);
+        LinearLayout.LayoutParams line = horizontalTabs ? new LinearLayout.LayoutParams(dp(1), dp(26))
+                : new LinearLayout.LayoutParams(-1, dp(1));
+        line.setMargins(dp(8), dp(4), dp(8), dp(4));
+        menu.addView(divider, line);
+        addTab(menu, R.string.settings_page, Page.SETTINGS);
+        addTab(menu, R.string.about_page, Page.ABOUT);
+
+        if (horizontalTabs) {
+            HorizontalScrollView row = new HorizontalScrollView(this);
+            row.setFocusable(false);
+            row.setBackgroundColor(sidebarColor);
+            row.addView(menu);
+            return row;
+        }
+        ScrollView rail = new ScrollView(this);
+        rail.setFillViewport(true);
+        rail.setFocusable(false);
+        rail.setBackgroundColor(sidebarColor);
+        rail.addView(menu);
+        return rail;
     }
 
-    private TextView addTab(LinearLayout sidebar, int title, Page destination, boolean compact) {
-        TextView tab = label(title, 14, muted, true);
-        ColorStateList ink = new ColorStateList(
-                new int[][]{{android.R.attr.state_selected}, new int[0]}, new int[]{accent, muted});
-        tab.setTextColor(ink);
+    private void addTab(LinearLayout menu, int title, Page destination) {
+        TextView tab = new TextView(this);
+        tabs.put(destination, tab);
+        tabOrder.add(tab);
+        tab.setText(title);
+        tab.setTypeface(getResources().getFont(R.font.inter));
+        tab.setTextSize(14);
+        tab.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         tab.setFocusable(true);
-        tab.setGravity(compact ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
-        tab.setMinHeight(dp(compact ? 48 : 40));
-        tab.setPaddingRelative(dp(compact ? 8 : 12), dp(5), dp(8), dp(5));
+        tab.setDefaultFocusHighlightEnabled(false);
+        tab.setMinHeight(dp(48));
         Drawable icon = getDrawable(destination.icon).mutate();
-        int iconSize = dp(compact ? 16 : 18);
-        icon.setBounds(0, 0, iconSize, iconSize);
+        icon.setBounds(0, 0, dp(20), dp(20));
+        tab.setCompoundDrawablesRelative(icon, null, null, null);
+        tab.setCompoundDrawablePadding(dp(horizontalTabs ? 8 : 10));
+        int selected = android.R.attr.state_selected;
+        int focused = android.R.attr.state_focused;
+        int pressed = android.R.attr.state_pressed;
+        ColorStateList ink = new ColorStateList(new int[][]{{selected}, {focused}, {pressed}, {}},
+                new int[]{accent, textColor, textColor, muted});
+        tab.setTextColor(ink);
         tab.setCompoundDrawableTintList(ink);
-        tab.setCompoundDrawablePadding(dp(compact ? 5 : 12));
-        if (compact) tab.setCompoundDrawablesRelative(null, icon, null, null);
-        else tab.setCompoundDrawablesRelative(icon, null, null, null);
-        StateListDrawable tabBackground = new StateListDrawable();
-        GradientDrawable focused = rounded(selection, 14);
-        focused.setStroke(dp(2), accent);
-        GradientDrawable active = rounded(selection, 14);
-        active.setStroke(dp(1), (accent & 0x00ffffff) | 0x52000000);
-        tabBackground.addState(new int[]{android.R.attr.state_focused}, focused);
-        tabBackground.addState(new int[]{android.R.attr.state_pressed}, rounded(selection, 14));
-        tabBackground.addState(new int[]{android.R.attr.state_selected}, active);
-        tabBackground.addState(new int[0], rounded(android.graphics.Color.TRANSPARENT, 14));
-        if (UiMotion.enabled(this)) tabBackground.setExitFadeDuration(100);
-        tab.setBackground(tabBackground);
+
+        // The active page keeps its tint while the outline follows controller focus.
+        StateListDrawable states = new StateListDrawable();
+        GradientDrawable focus = rounded(surface, 10);
+        focus.setStroke(dp(2), accent);
+        GradientDrawable activeFocus = rounded(selection, 10);
+        activeFocus.setStroke(dp(2), accent);
+        states.addState(new int[]{selected, focused}, activeFocus);
+        states.addState(new int[]{selected}, rounded(selection, 10));
+        states.addState(new int[]{focused}, focus);
+        states.addState(new int[]{pressed}, rounded(selection, 14));
+        states.addState(new int[0], rounded(0, 14));
+        Drawable inset = new android.graphics.drawable.InsetDrawable(states, 0, dp(4), 0, dp(4));
+        tab.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x33000000 | (textColor & 0x00ffffff)), inset, rounded(0xffffffff, 14)));
+        tab.setPaddingRelative(dp(12), dp(6), dp(8), dp(6));
         tab.setOnClickListener(view -> {
-            if (page == destination) {
-                scroll.smoothScrollTo(0, 0);
-            } else {
-                showPage(destination);
-            }
+            if (page != destination) showPage(destination);
+            else if (UiMotion.enabled(this)) scroll.smoothScrollTo(0, 0);
+            else scroll.scrollTo(0, 0);
         });
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.topMargin = dp(3);
-        sidebar.addView(tab, layout);
-        return tab;
+        menu.addView(tab, new LinearLayout.LayoutParams(horizontalTabs ? -2 : -1, -2));
     }
 
     private void showBatteryIconOptions(Runnable refreshPreview) {
@@ -2753,6 +2915,9 @@ public final class SetupActivity extends Activity {
     private Button createControl() {
         Button button = new AppText.Action(this);
         button.setAllCaps(false);
+        button.setLetterSpacing(0);
+        button.setStateListAnimator(null);
+        button.setTextSize(14);
         button.setTextColor(new ColorStateList(
                 new int[][]{{-android.R.attr.state_enabled}, new int[0]}, new int[]{muted, textColor}));
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -2978,7 +3143,7 @@ public final class SetupActivity extends Activity {
     }
 
     private TextView label(CharSequence text, int size, int color, boolean bold) {
-        TextView label = new AppText.Label(this);
+        TextView label = new TextView(this);
         label.setText(text);
         label.setTextSize(size);
         label.setTextColor(color);
@@ -3114,15 +3279,12 @@ public final class SetupActivity extends Activity {
     }
 
     private void showPermissionStatus(PermissionCard card, boolean allowed) {
-        int foreground = allowed
-                ? (darkTheme ? 0xffa5e7b6 : 0xff165a2e)
-                : (darkTheme ? 0xffffd58e : 0xff714600);
-        int fill = allowed
-                ? (darkTheme ? 0xff193b28 : 0xffd5f4dd)
-                : (darkTheme ? 0xff493217 : 0xffffead0);
+        int ink = allowed ? (darkTheme ? 0xff8de0bb : 0xff11643e) : accent;
         card.status.setText(allowed ? R.string.permission_allowed : R.string.permission_needed);
-        card.status.setTextColor(foreground);
-        card.status.setBackground(rounded(fill, 16));
-        card.action.setVisibility(allowed ? View.GONE : View.VISIBLE);
+        card.status.setTextColor(ink);
+        Drawable arrow = getDrawable(R.drawable.ic_setting_chevron).mutate();
+        arrow.setTint(ink);
+        card.status.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
+        card.row.setContentDescription(getString(card.actionText) + ", " + card.status.getText());
     }
 }

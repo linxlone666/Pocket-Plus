@@ -3,7 +3,7 @@ package app.pocketoverlay;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.TreeSet;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 /** Reads foreground presentation timestamps through the stock firmware service. */
@@ -12,16 +12,27 @@ final class RetroidFrameRate {
     private static final int MAX_LAYER_TRIES = 4;
     private static final int PRESENTATION_SAMPLE_COUNT = 64;
     private static final long FPS_WINDOW_NS = 500_000_000L;
+    private static final Pattern ACTIVITY = Pattern.compile("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern DROIDDECK_GAME_LAYER = Pattern.compile("droiddeck_wayland_game(?:#[0-9]+)?");
 
     private final RetroidFirmware firmware = new RetroidFirmware();
     private String activity;
     private String layer;
     private long nextLayerSearch;
+    private long nextForegroundCheck;
 
     Reading read(boolean frameTimes) {
+        long checkedAt = System.nanoTime();
+        if (frameTimes && checkedAt < nextForegroundCheck) {
+            if (activity == null) return Reading.UNAVAILABLE;
+            if (checkedAt < nextLayerSearch) {
+                return layer == null ? Reading.UNAVAILABLE : readLayer(layer, true);
+            }
+        }
         String foreground = firmware.foregroundActivity();
-        if (!foreground.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
+        nextForegroundCheck = checkedAt + 950_000_000L;
+        if (!ACTIVITY.matcher(foreground).matches()
                 || foreground.startsWith("com.android.systemui/")) {
             activity = layer = null;
             return Reading.UNAVAILABLE;
@@ -97,26 +108,31 @@ final class RetroidFrameRate {
     }
 
     static Reading calculateReading(String timestamps, long now, boolean includePresentations, String source) {
-        TreeSet<Long> presented = new TreeSet<>();
-        for (String field : timestamps.split("\\s+")) {
+        if (timestamps.isEmpty()) return Reading.UNAVAILABLE;
+        String[] fields = WHITESPACE.split(timestamps);
+        long[] times = new long[fields.length];
+        int count = 0;
+        for (String field : fields) {
             try {
                 long micros = Long.parseLong(field);
-                if (micros > 0 && micros <= Long.MAX_VALUE / 1000) presented.add(micros * 1000);
+                if (micros > 0 && micros <= Long.MAX_VALUE / 1000) times[count++] = micros * 1000;
             } catch (NumberFormatException ignored) {
                 // A firmware diagnostic or incomplete field is not a presentation timestamp.
             }
         }
-        if (presented.size() < 2) {
-            return Reading.UNAVAILABLE;
+        if (count < 2) return Reading.UNAVAILABLE;
+        Arrays.sort(times, 0, count);
+        int unique = 1;
+        for (int i = 1; i < count; i++) {
+            if (times[i] != times[unique - 1]) times[unique++] = times[i];
         }
-        long newest = presented.last();
+        if (unique < 2) return Reading.UNAVAILABLE;
+        if (unique != times.length) times = Arrays.copyOf(times, unique);
+        long newest = times[unique - 1];
         long age = now - newest;
         if (age < 0 || age > 1_500_000_000L) {
             return Reading.UNAVAILABLE;
         }
-        long[] times = new long[presented.size()];
-        int index = 0;
-        for (long time : presented) times[index++] = time;
         int first = times.length - 2;
         if (newest - times[first] > 1_000_000_000L) return Reading.UNAVAILABLE;
         while (first > 0 && newest - times[first] < FPS_WINDOW_NS

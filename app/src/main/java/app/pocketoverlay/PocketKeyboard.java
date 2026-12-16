@@ -44,6 +44,14 @@ import java.util.Map;
 
 public final class PocketKeyboard extends InputMethodService {
     static final String COMPONENT = "app.pocketoverlay/.PocketKeyboard";
+    static final String WIDTH = "keyboard_width_percent";
+    static final String HEIGHT = "keyboard_height_percent";
+    private KeyboardHistory history;
+    private boolean showingHistory;
+    private final SharedPreferences.OnSharedPreferenceChangeListener resize = (prefs, key) -> {
+        if (WIDTH.equals(key) || HEIGHT.equals(key)) render();
+    };
+    private int returnRow, returnColumn;
     private static final String THAI = "keyboard_thai";
     private static final int ENGLISH_KEY_HEIGHT = 39;
     private static final int THAI_KEY_HEIGHT = 38;
@@ -120,6 +128,17 @@ public final class PocketKeyboard extends InputMethodService {
         super.onCreate();
         preferences = OverlaySettings.open(this);
         thai = preferences.getBoolean(THAI, false);
+        preferences.registerOnSharedPreferenceChangeListener(resize);
+        history = new KeyboardHistory(this, preferences, holdHandler, () -> {
+            if (showingHistory) render();
+        });
+    }
+
+    @Override public void onDestroy() {
+        preferences.unregisterOnSharedPreferenceChangeListener(resize);
+        history.close();
+        holdHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     @Override
@@ -168,10 +187,22 @@ public final class PocketKeyboard extends InputMethodService {
         return keyboard;
     }
 
+    @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
+        history.privateInput = !allowsKeyPreview(info.inputType)
+                || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+    }
+
+    @Override public void onFinishInput() {
+        super.onFinishInput();
+        history.privateInput = false;
+    }
+
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         hideKeyPreview();
+        showingHistory = false;
         showTouchPreviews = allowsKeyPreview(info.inputType);
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
         numeric = type == InputType.TYPE_CLASS_NUMBER || type == InputType.TYPE_CLASS_PHONE
@@ -197,6 +228,10 @@ public final class PocketKeyboard extends InputMethodService {
         resetNavigation();
         l2KeyDown = false;
         l2AxisDown = false;
+        if (showingHistory) {
+            showingHistory = false;
+            render();
+        }
         super.onFinishInputView(finishingInput);
     }
 
@@ -206,9 +241,9 @@ public final class PocketKeyboard extends InputMethodService {
         boolean dark = OverlaySettings.usesDarkColors(this, theme);
         surface = OverlayView.panelColor(this, theme, dark);
         foreground = OverlayView.statusColor(this, theme, dark);
-        keyColor = dark ? 0xff302c38 : 0xfff7f0fa;
-        commandColor = dark ? 0xff42394d : 0xffeaddf1;
-        accent = dark ? 0xffd7c6fc : 0xff5b4179;
+        keyColor = dark ? 0xff2b333e : 0xffffffff;
+        commandColor = dark ? 0xff344963 : 0xffdce9fb;
+        accent = dark ? 0xff9ecbff : 0xff175da2;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && theme == OverlaySettings.MATERIAL_YOU) {
             keyColor = getColor(dark ? android.R.color.system_neutral2_700 : android.R.color.system_neutral2_50);
             commandColor = getColor(dark ? android.R.color.system_accent2_800 : android.R.color.system_accent2_100);
@@ -228,7 +263,21 @@ public final class PocketKeyboard extends InputMethodService {
         String[] characters = symbols ? (moreSymbols ? MORE_SYMBOLS : thai ? THAI_SYMBOLS : SYMBOLS)
                 : thai ? (shifted ? THAI_SHIFT : THAI_LETTERS) : ENGLISH;
 
-        int letterHeight = symbols ? SYMBOL_KEY_HEIGHT : thai ? THAI_KEY_HEIGHT : ENGLISH_KEY_HEIGHT;
+        int width = getResources().getConfiguration().screenWidthDp;
+        int percent = Math.min(100, Math.max(65, preferences.getInt(WIDTH, 100)));
+        int side = Math.max(0, Math.min((width - 360) / 2, Math.round(width * (100 - percent) / 200f)));
+        keyboard.setPadding(dp(side), dp(3), dp(side), 0);
+        int baseHeight = symbols ? SYMBOL_KEY_HEIGHT : thai ? THAI_KEY_HEIGHT : ENGLISH_KEY_HEIGHT;
+        int scale = Math.max(75, Math.min(140, preferences.getInt(HEIGHT, 100)));
+        int letterHeight = Math.round(baseHeight * scale / 100f);
+        if (showingHistory) {
+            keyboard.setMinimumHeight(dp((letterHeight + 3) * (characters.length + 1)));
+            keyboard.setGravity(Gravity.BOTTOM);
+            renderHistory(letterHeight);
+            return;
+        }
+        keyboard.setMinimumHeight(0);
+        keyboard.setGravity(Gravity.TOP);
         for (int index = 0; index < characters.length; index++) {
             LinearLayout row = addRow();
             boolean last = index == characters.length - 1;
@@ -294,7 +343,23 @@ public final class PocketKeyboard extends InputMethodService {
                 "Y", 4.05f, letterHeight, () -> write(" "));
         addKey(row, rightPunctuation, null, null, 0.8f, letterHeight, () -> write(rightPunctuation));
         String paste = getString(android.R.string.paste);
-        addKey(row, paste, paste, null, 1, letterHeight, this::paste);
+        Button pasteKey = addKey(row, paste, paste, null, 1.1f, letterHeight, this::paste);
+        pasteKey.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        if (showTouchPreviews && !history.privateInput) {
+            pasteKey.setContentDescription(getString(R.string.keyboard_history_paste));
+            pasteKey.setOnLongClickListener(view -> {
+                feedback(view);
+                returnRow = rows.size() - 1;
+                returnColumn = rows.get(returnRow).indexOf(pasteKey);
+                selectedRow = selectedColumn = 0;
+                showingHistory = true;
+                resetNavigation();
+                clearControllerFeedback();
+                hideKeyPreview();
+                render();
+                return true;
+            });
+        }
         addKey(row, "↵", getString(R.string.keyboard_enter), "Start", 1.2f, letterHeight, () -> {
             if (controllerFocus) scheduleControllerAction(submitFromController);
             else enter();
@@ -327,13 +392,17 @@ public final class PocketKeyboard extends InputMethodService {
 
     private Button addKey(LinearLayout row, String text, String description, String hint, float weight,
             int height, Runnable action) {
-        Button button = new KeyboardKey(hint, text);
+        Button button = showingHistory ? new Button(this) : new KeyboardKey(hint, text);
         button.setAllCaps(false);
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(true);
         button.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
         button.setTextSize((description != null && text.length() > 3 && weight < 2) ? 15 : 17);
         button.setMaxLines(1);
+        if (showingHistory) {
+            button.setLetterSpacing(0);
+            button.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         button.setTextLocale(thai ? Locale.forLanguageTag("th-TH") : Locale.ENGLISH);
         button.setText(text);
         if (description != null) button.setContentDescription(description);
@@ -412,7 +481,10 @@ public final class PocketKeyboard extends InputMethodService {
         if (keyPreview == null) {
             previewLabel = new TextView(this);
             previewLabel.setGravity(Gravity.CENTER);
-            previewLabel.setTextSize(31);
+            previewLabel.setMaxLines(1);
+            previewLabel.setPadding(dp(4), dp(2), dp(4), dp(2));
+            previewLabel.setAutoSizeTextTypeUniformWithConfiguration(
+                    14, 31, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             previewLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             keyPreview = new PopupWindow(previewLabel);
             keyPreview.setTouchable(false);
@@ -549,6 +621,20 @@ public final class PocketKeyboard extends InputMethodService {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (!isInputViewShown() || rows.isEmpty()) return super.onKeyDown(keyCode, event);
+        if (showingHistory) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BACK:
+                    if (event.getRepeatCount() == 0) closeHistory();
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_START:
+                case KeyEvent.KEYCODE_BUTTON_L1:
+                case KeyEvent.KEYCODE_BUTTON_R1:
+                case KeyEvent.KEYCODE_BUTTON_L2:
+                case KeyEvent.KEYCODE_BUTTON_Y:
+                    return true;
+            }
+        }
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -619,7 +705,7 @@ public final class PocketKeyboard extends InputMethodService {
                 case KeyEvent.KEYCODE_BUTTON_B:
                 case KeyEvent.KEYCODE_BUTTON_Y: return true;
                 case KeyEvent.KEYCODE_BUTTON_START:
-                    if (!event.isCanceled()) scheduleControllerAction(submitFromController);
+                    if (!showingHistory && !event.isCanceled()) scheduleControllerAction(submitFromController);
                     return true;
                 default: break;
             }
@@ -640,7 +726,7 @@ public final class PocketKeyboard extends InputMethodService {
         updateNavigation();
         float trigger = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
         boolean wasAxisDown = l2AxisDown;
-        updateL2(l2KeyDown, trigger >= (wasAxisDown ? 0.35f : 0.6f));
+        if (!showingHistory) updateL2(l2KeyDown, trigger >= (wasAxisDown ? 0.35f : 0.6f));
         return hatHandled || l2AxisDown || wasAxisDown || super.onGenericMotionEvent(event);
     }
 
@@ -795,6 +881,77 @@ public final class PocketKeyboard extends InputMethodService {
         render();
     }
 
+    private void closeHistory() {
+        showingHistory = false;
+        resetNavigation();
+        clearControllerFeedback();
+        selectedRow = returnRow;
+        selectedColumn = returnColumn;
+        render();
+    }
+
+    private void renderHistory(int height) {
+        List<KeyboardHistory.Entry> clips = history.recent();
+        boolean enabled = history.enabled();
+        deleteKey = null;
+        TextView heading = new TextView(this);
+        heading.setText(R.string.keyboard_history);
+        heading.setTextColor(accent);
+        heading.setTextSize(14);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setAccessibilityHeading(true);
+        heading.setPadding(dp(12), dp(3), dp(12), dp(3));
+        keyboard.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        if (clips.isEmpty()) {
+            TextView hint = new TextView(this);
+            hint.setText(enabled ? R.string.keyboard_history_empty : R.string.keyboard_history_info);
+            hint.setTextSize(14);
+            hint.setTextColor(foreground);
+            hint.setGravity(Gravity.CENTER);
+            hint.setPadding(dp(14), dp(6), dp(14), dp(6));
+            hint.setMinimumHeight(dp(height * 2));
+            keyboard.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            LinearLayout row = null;
+            for (int i = 0; i < clips.size(); i++) {
+                if (i % 2 == 0) row = addRow();
+                KeyboardHistory.Entry item = clips.get(i);
+                String preview = item.text.replace('\n', ' ').replace('\r', ' ');
+                if (preview.length() > 140) preview = preview.substring(0, 140) + "…";
+                Button key = addKey(row, preview, preview, null, 1, height, () -> {
+                    if (history.recent().contains(item)) write(item.text);
+                    closeHistory();
+                });
+                key.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+                key.setTextSize(14);
+                key.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                key.setPadding(dp(12), 0, dp(12), 0);
+                key.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                key.setOnLongClickListener(view -> {
+                    history.remove(item);
+                    return true;
+                });
+            }
+        }
+        LinearLayout controls = addRow();
+        String back = getString(R.string.keyboard_back);
+        addKey(controls, back, back, null, 1, height, this::closeHistory);
+        if (!enabled || !clips.isEmpty()) {
+            String action = getString(enabled ? R.string.keyboard_history_clear : R.string.keyboard_history_start);
+            Button key = addKey(controls, action, action, null, 1, height, () -> {
+                if (enabled) history.clear();
+                else {
+                    preferences.edit().putBoolean(KeyboardHistory.ENABLED, true).apply();
+                    history.onPrimaryClipChanged();
+                }
+            });
+            key.setTextColor(accent);
+        }
+        selectedRow = Math.min(selectedRow, rows.size() - 1);
+        selectedColumn = Math.min(selectedColumn, rows.get(selectedRow).size() - 1);
+        updateFocus(false);
+    }
+
     private void paste() {
         InputConnection editor = getCurrentInputConnection();
         if (editor != null) editor.performContextMenuAction(android.R.id.paste);
@@ -810,13 +967,8 @@ public final class PocketKeyboard extends InputMethodService {
     }
 
     private void delete() {
-        InputConnection editor = getCurrentInputConnection();
-        if (editor == null) return;
-        CharSequence selection = editor.getSelectedText(0);
-        if (selection != null && selection.length() > 0) editor.commitText("", 1);
-        else if (!editor.deleteSurroundingTextInCodePoints(1, 0)) {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
-        }
+        // Streaming clients forward key events but may ignore text-editing commands.
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
     }
 
     private void enter() {

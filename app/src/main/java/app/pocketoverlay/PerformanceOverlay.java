@@ -188,7 +188,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
             sampledReadings.remove(FrameTimeHistory.KEY);
         }
         sampleStats(metrics, fullList, graph);
-        if (!dragging) {
+        if (!dragging && panel.getText().length() == 0) {
             render(metrics);
             updatePlacement();
         }
@@ -294,6 +294,7 @@ final class PerformanceOverlay implements SharedPreferences.OnSharedPreferenceCh
                 }
                 sampledReadings.putFloatArray(FrameTimeHistory.KEY, graphPoints);
                 if (!dragging) {
+                    if (!sampleAll && panel.updateGraph(graphPoints)) return;
                     render(selectedMetrics());
                     updatePlacement();
                 }

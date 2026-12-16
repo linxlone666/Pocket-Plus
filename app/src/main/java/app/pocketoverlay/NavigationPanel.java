@@ -4,6 +4,8 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -16,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -30,7 +33,6 @@ final class NavigationPanel extends LinearLayout {
     private final int accent;
     private final List<View> actionTiles = new ArrayList<>();
     private boolean compact;
-    private boolean plainLabels;
     private final SparseArray<View> shortcutViews = new SparseArray<>();
     private Runnable outside;
     private IntConsumer horizontal;
@@ -44,7 +46,7 @@ final class NavigationPanel extends LinearLayout {
     private Rect pressedQuickBounds;
     private Rect quickRevealFrom;
     private int quickRevealWindowWidth;
-    private int quickTileColumns = 4;
+    private int quickActionIndex;
     private ValueAnimator quickReveal;
     private final Rect quickClip = new Rect();
 
@@ -56,17 +58,18 @@ final class NavigationPanel extends LinearLayout {
         super(context);
         this.compact = compact;
         setOrientation(VERTICAL);
-        setPadding(dp(compact ? 8 : 14), dp(compact ? 4 : 9),
-                dp(compact ? 8 : 14), dp(compact ? 6 : 10));
+        setPadding(dp(compact ? 7 : 14), dp(compact ? 5 : 9),
+                dp(compact ? 7 : 14), dp(compact ? 7 : 10));
         int theme = settings.getInt(OverlaySettings.THEME, OverlaySettings.DARK);
         boolean dark = OverlaySettings.usesDarkColors(context, theme);
-        foreground = OverlayView.statusColor(context, theme, dark);
+        foreground = compact && dark && theme != OverlaySettings.MATERIAL_YOU
+                ? 0xfff1f5fb : OverlayView.statusColor(context, theme, dark);
         accent = theme == OverlaySettings.MATERIAL_YOU && android.os.Build.VERSION.SDK_INT >= 31
                 ? context.getColor(dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_700)
-                : dark ? 0xffd7c6fc : 0xff6d4bb0;
+                : dark ? 0xff9ecbff : 0xff175da2;
         GradientDrawable fill = new GradientDrawable();
         fill.setColor(0xff000000 | OverlayView.panelColor(context, theme, dark));
-        fill.setCornerRadius(dp(compact ? 11 : 14));
+        fill.setCornerRadius(dp(14));
         if (compact) fill.setStroke(dp(1), 0x60000000 | (accent & 0x00ffffff));
         setBackground(fill);
         setClipToOutline(true);
@@ -83,7 +86,6 @@ final class NavigationPanel extends LinearLayout {
     NavigationPanel controlColumn() {
         NavigationPanel column = new NavigationPanel(getContext(), foreground, accent);
         column.compact = compact;
-        column.plainLabels = plainLabels;
         return column;
     }
 
@@ -99,15 +101,13 @@ final class NavigationPanel extends LinearLayout {
         titleChanged = this.title != 0 && this.title != title;
         if (compact) {
             resetQuickReveal();
-            quickTileColumns = 4;
             if (titleChanged && pressedQuickBounds != null) {
                 quickRevealFrom = pressedQuickBounds;
                 quickRevealWindowWidth = getWidth();
             }
         }
         this.title = title;
-        plainLabels = compact
-                && (title == R.string.navigation_stick_lighting || title == R.string.navigation_fan_mode);
+        if (compact) setPadding(dp(7), dp(4), dp(7), dp(5));
         shortcutViews.clear();
         removeAllViews();
         actionTiles.clear();
@@ -117,11 +117,16 @@ final class NavigationPanel extends LinearLayout {
         header = new LinearLayout(getContext());
         header.setGravity(Gravity.CENTER_VERTICAL);
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        TextView heading = label(compact ? 14 : 15);
+        TextView heading = label(14);
         if (compact) {
-            heading.setPaddingRelative(dp(3), 0, 0, 0);
-            header.setMinimumHeight(dp(24));
+            setAccessibilityPaneTitle(getContext().getString(title));
+            heading.setMaxLines(1);
+            heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            heading.setAutoSizeTextTypeUniformWithConfiguration(11, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            heading.setPaddingRelative(dp(5), 0, dp(4), 0);
+            header.setMinimumHeight(dp(30));
         }
+        heading.setAccessibilityHeading(true);
         heading.setText(title);
         heading.setTypeface(heading.getResources().getFont(R.font.inter), Typeface.BOLD);
         header.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -133,12 +138,36 @@ final class NavigationPanel extends LinearLayout {
         }
     }
 
-    int quickWidth(int fullWidth) {
-        if (quickTileColumns >= 4) return fullWidth;
-        int gap = dp(5);
-        int padding = getPaddingLeft() + getPaddingRight();
-        int tileWidth = (fullWidth - padding - 3 * gap) / 4;
-        return padding + quickTileColumns * tileWidth + (quickTileColumns - 1) * gap;
+    void setParentTitle(int parent) {
+        TextView heading = (TextView) header.getChildAt(0);
+        String prefix = getContext().getString(parent) + "  ›  ";
+        android.text.SpannableString path = new android.text.SpannableString(prefix + heading.getText());
+        path.setSpan(new android.text.style.ForegroundColorSpan(accent), 0, prefix.length(), 0);
+        path.setSpan(new android.text.style.RelativeSizeSpan(.85f), 0, prefix.length(), 0);
+        heading.setText(path);
+    }
+
+    // Keep Back visible if the lighting editor or enlarged text exceeds the window.
+    void scrollBody() {
+        ScrollView scroll = new ScrollView(getContext());
+        LinearLayout body = new LinearLayout(getContext());
+        body.setOrientation(VERTICAL);
+        while (getChildCount() > 1) {
+            View child = getChildAt(1);
+            removeViewAt(1);
+            body.addView(child);
+        }
+        scroll.setDefaultFocusHighlightEnabled(false);
+        scroll.addView(body);
+        addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    void focusAction(int index) {
+        if (index >= 0 && index < actionTiles.size()) actionTiles.get(index).requestFocus();
+    }
+
+    int lastQuickAction() {
+        return quickActionIndex;
     }
 
     void animateEntrance() {
@@ -297,7 +326,10 @@ final class NavigationPanel extends LinearLayout {
         header.addView(control, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(compact ? 28 : 40)));
     }
 
-    void addFolderRow(int[] keys, int[] labels, int[] icons, Runnable[] actions) {
+    void addShortcutStrip(int[] keys, int[] labels, int[] icons, Runnable[] actions) {
+        // The pane title remains available to accessibility services.
+        header.setVisibility(GONE);
+        setPadding(dp(6), dp(4), dp(6), dp(4));
         addActionRow(keys, labels, actions, -1, false, icons, null);
     }
 
@@ -308,7 +340,7 @@ final class NavigationPanel extends LinearLayout {
     View addHeaderAction(int key, int text, Runnable action) {
         LinearLayout button = new LinearLayout(getContext());
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setPaddingRelative(dp(5), 0, dp(7), 0);
+        button.setPaddingRelative(dp(compact ? 6 : 8), 0, dp(compact ? 8 : 10), 0);
         int tone = foreground & 0x00ffffff;
         GradientDrawable surface = new GradientDrawable();
         surface.setCornerRadius(dp(8));
@@ -318,19 +350,27 @@ final class NavigationPanel extends LinearLayout {
                 new int[]{foreground, 0x36000000 | tone}));
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44000000 | (accent & 0x00ffffff)), surface, null));
         addKeyBadge(button, key);
-        TextView caption = label(11);
+        TextView caption = label(compact ? 11 : 12);
+        caption.setMaxLines(1);
+        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         caption.setText(text);
         button.addView(caption);
         button.setContentDescription(getContext().getString(R.string.navigation_quick_folder_description,
                 getContext().getString(text), getContext().getString(key)));
-        button.setFocusableInTouchMode(true);
+        button.setFocusable(true);
+        button.setMinimumHeight(dp(compact ? 30 : 48));
         button.setOnClickListener(view -> {
             pulse(view);
             action.run();
         });
-        LayoutParams size = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(24));
+        LayoutParams size = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         size.setMarginStart(dp(6));
-        header.addView(button, size);
+        if (key != R.string.navigation_key_b && availableWidth() < 440) {
+            button.setGravity(Gravity.CENTER);
+            addView(button, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        } else {
+            header.addView(button, size);
+        }
         return button;
     }
 
@@ -353,6 +393,7 @@ final class NavigationPanel extends LinearLayout {
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < labels.length; i++) {
             Switch toggle = new AppText.Toggle(getContext());
+            toggle.setMaxLines(1);
             toggle.setText(labels[i]);
             toggle.setTextColor(foreground);
             toggle.setChecked(values[i]);
@@ -438,27 +479,51 @@ final class NavigationPanel extends LinearLayout {
         }
     }
 
+    // Selection persists when the controller focus ring moves elsewhere.
+    private final class ActionTile extends LinearLayout {
+        private final Paint marker = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ActionTile(Context context) {
+            super(context);
+            marker.setColor(accent);
+        }
+
+        @Override public CharSequence getAccessibilityClassName() {
+            return android.widget.Button.class.getName();
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (!isSelected()) return;
+            float center = getWidth() * .5f;
+            canvas.drawRoundRect(center - dp(10), getHeight() - dp(5),
+                    center + dp(10), getHeight() - dp(2), dp(2), dp(2), marker);
+        }
+    }
+
     private View[] addActionRow(int[] keys, int[] labels, Runnable[] actions, int selectedIndex, boolean choiceRow, int[] icons, int[] statuses) {
+        boolean strip = compact && header != null && header.getVisibility() == GONE;
         boolean folderRow = icons != null;
         boolean quickTileRow = compact && (folderRow || statuses != null);
-        int minTileHeight = dp(compact ? 34 : 38);
-        if (quickTileRow) {
-            quickTileColumns = labels.length;
-            TextView statusLine = label(11);
-            statusLine.setTypeface(getResources().getFont(R.font.inter), Typeface.BOLD);
-            minTileHeight = Math.max(dp(38), statusLine.getLineHeight() * 2 + dp(4) * 2);
-        }
+        boolean lighting = compact && (title == R.string.navigation_stick_lighting || header == null);
+        boolean statusRow = statuses != null;
+        int minTileHeight = dp(lighting ? 34 : strip && folderRow ? 34 : strip ? 38 : statusRow ? 40 : 44);
+        int size = strip && folderRow ? 10 : strip || lighting || statusRow ? 11 : 12;
+        int inset = dp(strip && !folderRow ? 3 : 8);
+        int gap = dp(5);
         LinearLayout row = new LinearLayout(getContext());
         row.setBaselineAligned(false);
-        LayoutParams rowLayout = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        rowLayout.topMargin = dp(compact ? 3 : 5);
-        addView(row, rowLayout);
+        LayoutParams layout = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        layout.topMargin = strip ? 0 : statusRow ? dp(3) : gap;
+        addView(row, layout);
         View[] tiles = new View[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            LinearLayout tile = new LinearLayout(getContext());
+            LinearLayout tile = new ActionTile(getContext());
             tile.setGravity(Gravity.CENTER_VERTICAL);
             tile.setMinimumHeight(minTileHeight);
-            tile.setPadding(dp(7), dp(4), dp(6), dp(4));
+            tile.setPadding(inset, dp(3), inset, dp(choiceRow && !quickTileRow ? 5 : 3));
+            tile.setFocusable(true);
+            tile.setDefaultFocusHighlightEnabled(false);
 
             GradientDrawable fill = new GradientDrawable();
             boolean selected = i == selectedIndex;
@@ -468,19 +533,23 @@ final class NavigationPanel extends LinearLayout {
                     new int[][]{new int[]{android.R.attr.state_selected}, new int[0]},
                     new int[]{0x47000000 | highlight, (compact ? 0x16000000 : 0x10000000) | rgb}));
             tile.setSelected(selected);
-            fill.setCornerRadius(dp(7));
+            fill.setCornerRadius(dp(quickTileRow ? 11 : 8));
+            fill.setStroke(dp(2), new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_focused}, new int[0]},
+                    new int[]{foreground, 0}));
             tile.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(0x50000000 | highlight), fill, null));
 
-            if (folderRow) {
+            if (strip && !folderRow) {
+                tile.setOrientation(VERTICAL);
+                tile.setGravity(Gravity.CENTER);
                 addKeyBadge(tile, keys[i]);
+            } else if (folderRow && icons[i] != 0) {
                 ImageView icon = new ImageView(getContext());
                 icon.setImageResource(icons[i]);
-                icon.setColorFilter(foreground);
-                LayoutParams iconSize = new LayoutParams(dp(15), dp(15));
-                iconSize.setMarginEnd(dp(4));
-                tile.addView(icon, iconSize);
-            } else if (keys[i] != 0) {
+                icon.setColorFilter(accent);
+                tile.addView(icon, new LayoutParams(dp(15), dp(15)));
+            } else if (!quickTileRow && keys[i] != 0) {
                 if (compact) {
                     addKeyBadge(tile, keys[i]);
                 } else {
@@ -491,10 +560,6 @@ final class NavigationPanel extends LinearLayout {
                 }
             }
             if (choiceRow) {
-                tile.setFocusableInTouchMode(true);
-                fill.setStroke(dp(2), new ColorStateList(
-                        new int[][]{new int[]{android.R.attr.state_focused}, new int[0]},
-                        new int[]{accent, 0}));
                 if (firstChoice == null) {
                     firstChoice = tile;
                 }
@@ -503,42 +568,58 @@ final class NavigationPanel extends LinearLayout {
                 }
             }
 
-            TextView action = label(compact ? 11 : 12);
+            TextView action = label(size);
+            action.setMaxLines(1);
+            action.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            action.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+            action.setGravity(statusRow ? Gravity.START : Gravity.CENTER);
+            int status = statusRow ? statuses[i] : 0;
             action.setText(labels[i]);
-            if (selected || folderRow) {
+            if (folderRow || statusRow) {
                 action.setTypeface(action.getResources().getFont(R.font.inter), Typeface.BOLD);
             }
-            if (statuses != null && statuses[i] != 0) {
+            if (statusRow) {
                 LinearLayout copy = new LinearLayout(getContext());
                 copy.setOrientation(VERTICAL);
-                copy.addView(action);
-                TextView status = label(11);
-                status.setTypeface(status.getResources().getFont(R.font.inter), Typeface.BOLD);
-                status.setText(statuses[i]);
-                copy.addView(status);
+                copy.addView(action, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+                if (status != 0) {
+                    TextView value = label(11);
+                    value.setMaxLines(1);
+                    value.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    value.setTextColor(accent);
+                    value.setText(status);
+                    LayoutParams valueLayout = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                    valueLayout.topMargin = dp(3);
+                    copy.addView(value, valueLayout);
+                }
                 tile.addView(copy, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            } else if (strip && !folderRow) {
+                action.setPadding(0, dp(2), 0, 0);
+                tile.addView(action, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
             } else {
                 tile.addView(action, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
             }
-            if (folderRow) {
-                tile.setContentDescription(getContext().getString(R.string.navigation_quick_folder_description,
-                        getContext().getString(labels[i]), getContext().getString(keys[i])));
-            }
+            if (quickTileRow) addKeyBadge(tile, keys[i], true);
+            String name = getContext().getString(labels[i]);
+            if (statuses != null && statuses[i] != 0) name += ", " + getContext().getString(statuses[i]);
+            tile.setContentDescription(keys[i] == 0 ? name : getContext().getString(
+                    R.string.navigation_quick_folder_description, name, getContext().getString(keys[i])));
+            int index = i;
             Runnable runAction = actions[i];
             tile.setOnClickListener(view -> {
                 if (folderRow || statuses != null) {
-                    runQuickAction(view, runAction);
+                    runQuickAction(view, () -> {
+                        if (statuses != null) quickActionIndex = index;
+                        runAction.run();
+                    });
                 } else {
                     pulse(view);
                     runAction.run();
                 }
             });
 
-            LayoutParams cell = new LayoutParams(0,
-                    statuses == null ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT, 1);
-            if (i > 0) {
-                cell.setMarginStart(dp(5));
-            }
+            LayoutParams cell = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
+            if (i != 0) cell.setMarginStart(gap);
             row.addView(tile, cell);
             tiles[i] = tile;
             actionTiles.add(tile);
@@ -547,18 +628,25 @@ final class NavigationPanel extends LinearLayout {
     }
 
     private void addKeyBadge(LinearLayout tile, int key) {
-        TextView badge = label(10);
+        addKeyBadge(tile, key, false);
+    }
+
+    private void addKeyBadge(LinearLayout tile, int key, boolean trailing) {
+        TextView badge = label(11);
+        badge.setMaxLines(1);
         badge.setText(key);
         badge.setGravity(Gravity.CENTER);
         badge.setTypeface(badge.getResources().getFont(R.font.inter), Typeface.BOLD);
         badge.setPadding(dp(4), 0, dp(4), 0);
-        badge.setMinimumWidth(dp(18));
+        badge.setMinimumWidth(dp(19));
+        badge.setMinimumHeight(dp(19));
         GradientDrawable fill = new GradientDrawable();
         fill.setCornerRadius(dp(5));
-        fill.setColor(0x30000000 | (foreground & 0x00ffffff));
+        fill.setColor(0x20000000 | (accent & 0x00ffffff));
         badge.setBackground(fill);
-        LayoutParams size = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(18));
-        size.setMarginEnd(dp(5));
+        LayoutParams size = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        if (trailing) size.setMarginStart(dp(2));
+        else if (header == null || header.getVisibility() != GONE) size.setMarginEnd(dp(4));
         tile.addView(badge, size);
     }
 
@@ -600,10 +688,16 @@ final class NavigationPanel extends LinearLayout {
     }
 
     private TextView label(int sp) {
-        TextView view = plainLabels ? new TextView(getContext()) : new AppText.Label(getContext());
+        TextView view = compact ? new TextView(getContext()) : new AppText.Label(getContext());
+        view.setIncludeFontPadding(false);
         view.setTextSize(sp);
         view.setTextColor(foreground);
         return view;
+    }
+
+    private int availableWidth() {
+        android.content.res.Configuration config = getResources().getConfiguration();
+        return (int) ((config.screenWidthDp - 36) / Math.max(1f, config.fontScale));
     }
 
     private int dp(int value) {

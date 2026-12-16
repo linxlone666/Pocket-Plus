@@ -353,12 +353,13 @@ final class NavigationShortcuts {
     }
 
     private void showQuickActions() {
+        int focus = quickFolder == null ? 0 : quickFolder.ordinal();
         quickFolder = null;
         modePicker = null;
         NavigationPanel quick = quickPanel(R.string.navigation_menu);
         QuickFolder[] folders = QuickFolder.values();
-        int[] labels = new int[folders.length];
-        int[] icons = new int[folders.length];
+        int[] labels = new int[folders.length + 1];
+        int[] icons = new int[labels.length];
         quickOptionActions = new Runnable[folders.length];
         for (int i = 0; i < folders.length; i++) {
             QuickFolder folder = folders[i];
@@ -366,13 +367,19 @@ final class NavigationShortcuts {
             icons[i] = folder.icon;
             quickOptionActions[i] = () -> showQuickFolder(folder);
         }
-        quick.setBackAction(R.string.navigation_quick_close, this::closePanel);
-        quick.addFolderRow(ACTION_KEY_LABELS, labels, icons, quickOptionActions);
+        // Keep Close in the strip without adding it to the A/X/Y shortcuts.
+        labels[folders.length] = R.string.navigation_quick_close;
+        int[] keys = java.util.Arrays.copyOf(ACTION_KEY_LABELS, labels.length);
+        keys[folders.length] = R.string.navigation_key_b;
+        Runnable[] actions = java.util.Arrays.copyOf(quickOptionActions, labels.length);
+        actions[folders.length] = this::closePanel;
+        quick.addShortcutStrip(keys, labels, icons, actions);
         presentQuickPanel(quick);
-        quick.requestFocus();
+        quick.focusAction(focus);
     }
 
     private void showQuickFolder(QuickFolder folder) {
+        boolean restoring = quickFolder == folder;
         quickFolder = folder;
         modePicker = null;
         NavigationPanel quick = quickPanel(folder.title);
@@ -419,7 +426,7 @@ final class NavigationShortcuts {
                 ? RIGHT_SHOULDER_ACTION_KEY_LABELS : ACTION_KEY_LABELS;
         quick.addStatusChoiceRow(shortcuts, labels, statuses, quickOptionActions);
         presentQuickPanel(quick);
-        quick.requestFocus();
+        quick.focusAction(restoring ? quick.lastQuickAction() : 0);
     }
 
 
@@ -468,20 +475,25 @@ final class NavigationShortcuts {
     private NavigationPanel quickPanel(int title) {
         lightingOpen = false;
         fanSpeedSlider = null;
-        if (panel == null) {
-            return new NavigationPanel(service, settings, title, 0, true);
-        }
-        panel.setContent(title, 0);
-        return panel;
+        NavigationPanel content = panel;
+        if (content == null) content = new NavigationPanel(service, settings, title, 0, true);
+        else content.setContent(title, 0);
+        return content;
     }
 
     private void presentQuickPanel(NavigationPanel content) {
+        if (modePicker != null || lightingOpen) {
+            content.setParentTitle(QuickFolder.DEVICE.folderLabel);
+        } else if (quickFolder != null) {
+            content.setParentTitle(R.string.navigation_menu);
+        }
+        content.scrollBody();
         if (panel == null) {
             content.setControls(this::closeOnOutsideTouch, null);
             showPanel(content, false);
         } else {
             WindowManager.LayoutParams layout = (WindowManager.LayoutParams) content.getLayoutParams();
-            int width = content.quickWidth(panelWidth(false));
+            int width = panelWidth(false, lightingOpen);
             if (layout.width != width) {
                 layout.width = width;
                 windows.updateViewLayout(content, layout);
@@ -541,37 +553,27 @@ final class NavigationShortcuts {
     private void updateModePicker(RetroidModePicker picker, int current) {
         boolean fan = picker == RetroidModePicker.FAN;
         boolean customFan = fan && current == CUSTOM_FAN_MODE;
+        modePicker = picker;
         NavigationPanel choices = quickPanel(picker.title);
         if (fan && current == SMART_FAN_MODE) {
             choices.bindShortcut(KeyEvent.KEYCODE_BUTTON_START, choices.addHeaderAction(
                     R.string.navigation_key_start, R.string.navigation_edit_fan_curve, this::openSmartFanCurve));
         }
         choices.setBackAction(R.string.navigation_back, this::returnFromQuickPicker);
-        int rowSize = fan && service.getResources().getConfiguration().screenWidthDp >= 460
-                ? picker.values.length : 3;
-        for (int start = 0; start < picker.values.length; start += rowSize) {
-            int count = Math.min(rowSize, picker.values.length - start);
-            int[] keys = new int[count];
-            int[] labels = new int[count];
-            Runnable[] actions = new Runnable[count];
-            int selected = -1;
-            for (int i = 0; i < count; i++) {
-                int index = start + i;
-                keys[i] = ACTION_KEY_LABELS[index];
-                labels[i] = picker.labels[index];
-                actions[i] = () -> selectMode(picker, index);
-                if (picker.values[index] == current) {
-                    selected = i;
-                }
-            }
-            choices.addChoiceRow(keys, labels, actions, selected);
+        int[] keys = java.util.Arrays.copyOf(ACTION_KEY_LABELS, picker.values.length);
+        Runnable[] actions = new Runnable[picker.values.length];
+        int selected = -1;
+        for (int i = 0; i < picker.values.length; i++) {
+            int index = i;
+            actions[i] = () -> selectMode(picker, index);
+            if (picker.values[i] == current) selected = i;
         }
+        choices.addChoiceRow(keys, picker.labels, actions, selected);
         if (customFan) {
             int speed = pendingFanSpeed >= 0 ? pendingFanSpeed : readFanSpeed();
             fanSpeedSlider = choices.addPercentSlider(R.string.navigation_fan_speed,
                     R.string.navigation_fan_speed_value, speed, this::queueFanSpeed);
         }
-        modePicker = picker;
         presentQuickPanel(choices);
         if (fanSpeedSlider != null) {
             fanSpeedSlider.requestFocus();
@@ -751,25 +753,17 @@ final class NavigationShortcuts {
             return;
         }
         NavigationPanel recent = new NavigationPanel(service, settings, R.string.navigation_recents, 0, true);
-        recent.setBackAction(R.string.navigation_home, this::exitRecentsToHome);
-        if (panelWidth(true) >= dp(430)) {
-            recent.addActionRow(new int[]{R.string.navigation_key_left, R.string.navigation_key_right,
-                            R.string.navigation_key_a, R.string.navigation_key_y, R.string.navigation_key_select},
-                    new int[]{R.string.navigation_previous, R.string.navigation_next, R.string.navigation_open_app,
-                            R.string.navigation_dismiss_app, R.string.navigation_clear_all},
-                    new Runnable[]{() -> queueRecentTouch(RecentInput.PREVIOUS), () -> queueRecentTouch(RecentInput.NEXT),
-                            () -> queueRecentTouch(RecentInput.OPEN),
-                            () -> queueRecentTouch(RecentInput.DISMISS), () -> queueRecentTouch(RecentInput.CLEAR_ALL)});
-        } else {
-            recent.addActionRow(new int[]{R.string.navigation_key_left, R.string.navigation_key_right,
-                            R.string.navigation_key_a},
-                    new int[]{R.string.navigation_previous, R.string.navigation_next, R.string.navigation_open_app},
-                    new Runnable[]{() -> queueRecentTouch(RecentInput.PREVIOUS), () -> queueRecentTouch(RecentInput.NEXT),
-                            () -> queueRecentTouch(RecentInput.OPEN)});
-            recent.addActionRow(new int[]{R.string.navigation_key_y, R.string.navigation_key_select},
-                    new int[]{R.string.navigation_dismiss_app, R.string.navigation_clear_all},
-                    new Runnable[]{() -> queueRecentTouch(RecentInput.DISMISS), () -> queueRecentTouch(RecentInput.CLEAR_ALL)});
-        }
+        recent.addShortcutStrip(
+                new int[]{R.string.navigation_key_left, R.string.navigation_key_right,
+                        R.string.navigation_key_a, R.string.navigation_key_y,
+                        R.string.navigation_key_select, R.string.navigation_key_b},
+                new int[]{R.string.navigation_previous, R.string.navigation_next, R.string.navigation_open_app,
+                        R.string.navigation_dismiss_app, R.string.navigation_clear_all, R.string.navigation_home},
+                null, new Runnable[]{() -> queueRecentTouch(RecentInput.PREVIOUS),
+                        () -> queueRecentTouch(RecentInput.NEXT), () -> queueRecentTouch(RecentInput.OPEN),
+                        () -> queueRecentTouch(RecentInput.DISMISS), () -> queueRecentTouch(RecentInput.CLEAR_ALL),
+                        this::exitRecentsToHome});
+        recent.scrollBody();
         recent.setControls(this::closeOnOutsideTouch, this::browseRecents);
         showPanel(recent, true);
         recentOverviewReadyAt = SystemClock.uptimeMillis() + 140;
@@ -781,9 +775,16 @@ final class NavigationShortcuts {
         else showQuickFolder(quickFolder);
     }
 
-    private int panelWidth(boolean recents) {
-        // The full Quick Actions width defines the size of four Device tiles.
-        int preferred = recents ? 448 : 485;
+    private int panelWidth(boolean recents, boolean lighting) {
+        int base;
+        if (recents) base = 388;
+        else if (lighting) base = 484;
+        else if (modePicker == RetroidModePicker.FAN) base = 448;
+        else if (quickFolder == QuickFolder.DEVICE && modePicker == null) base = 500;
+        else if (quickFolder != null) base = 430;
+        else base = 405;
+        float scale = service.getResources().getConfiguration().fontScale;
+        int preferred = Math.round(base * Math.min(1.35f, Math.max(1f, scale)));
         return Math.min(screenSize().x - dp(8) * 2, dp(preferred));
     }
 
@@ -801,7 +802,7 @@ final class NavigationShortcuts {
 
     private void showPanel(NavigationPanel next, boolean recents) {
         int margin = dp(8);
-        int width = recents ? panelWidth(true) : next.quickWidth(panelWidth(false));
+        int width = panelWidth(recents, lightingOpen);
         WindowManager.LayoutParams layout = new WindowManager.LayoutParams(width,
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH

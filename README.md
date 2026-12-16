@@ -12,6 +12,8 @@ The app requires Android 9 or later and was tested on a Retroid Pocket 6 running
 
 Open **Quick Adjust** to change the size, slide durations, time on screen, button bindings, or repeat behavior. Tap one button in the recorder to bind a single press. To record a combo, hold the first button, press the second, and release both. To bind a rear button that does not register, first map it to an unused digital key in your handheld settings. **Settings** contains the permission controls and the Dark, Light, and Material You themes. The selected theme applies to the app and the overlay. Material You uses Android's palette on Android 12 or later.
 
+Use L1 and R1 to switch tabs while Pocket+ is open. Each tab remembers its scroll position. Select the current tab again to return to the top. On narrow screens, swipe the tab row to see more pages.
+
 ## Screenshots
 
 | Quick Adjust | Performance |
@@ -54,6 +56,14 @@ On the Retroid Pocket 6, open **Lighting** in the app or **Stick lighting** in Q
 - **Per app** sets performance, fan mode, and display density on stock Retroid Pocket 6 firmware. Add an app and choose Default, 275 dpi (Tablet), or a custom DPI in its profile. Pocket+ restores your usual settings when you leave. System controls can resize while a custom DPI is active.
 - **Color** adjusts display saturation and color temperature on supported stock firmware.
 - **Settings** lets you enable and choose Pocket Keyboard. The keyboard supports English and Thai, touch and controller input, and a numbers and symbols layer. Hold Delete to repeat it, hold a letter key to enter its alternate, or hold a direction to wrap controller focus at the edge.
+
+### Pocket Keyboard
+
+In **Settings → Pocket Keyboard → Keyboard size**, adjust width from 65% to 100% and key height from 75% to 140%. Narrow screens keep enough width for the keys. Choose **Default** and **Save** to reset both sliders.
+
+Tap **Paste** for the current clipboard. Hold **Paste** (or highlight it and hold **A**) to turn on history and include the current clip. While selected, Pocket Keyboard can remember up to six plain-text clips in memory for one hour. It skips clips marked sensitive, password fields, and clips over 16,384 characters. Tap an entry to paste it, hold it to remove it, or choose **Clear history**. Turning history off clears the list without changing the system clipboard.
+
+The backspace key and controller **B** send Android Backspace down and up events, including on repeat. In clipboard history, **B** returns to the keys.
 
 ## Update Pocket+
 

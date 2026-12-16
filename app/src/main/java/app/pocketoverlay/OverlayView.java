@@ -16,11 +16,12 @@ final class OverlayView extends View {
     static final int REFERENCE_DENSITY_DPI = 369;
     static final float HEIGHT = 100f;
     static final float TOP_INSET = 36f;
-    private static final float SEGMENT_PITCH = 22f;
-    private static final float GAP = 18f;
-    private static final float STATUS_WIDTH = 280f;
-    private static final float CLOCK_INSET = 27f;
-    private static final float BATTERY_INSET = 102f;
+    private static final float SEGMENT_PITCH = 20f;
+    private static final float GAP = 12f;
+    private static final float STATUS_WIDTH = 290f;
+    private static final float CLOCK_INSET = 20f;
+    // Reserve room for both charging bolts even when the battery is full.
+    private static final float BATTERY_INSET = 118f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path symbol = new Path();
@@ -30,6 +31,7 @@ final class OverlayView extends View {
     private ValueAnimator meterMotion;
     private int segments;
     private String time;
+    private String levelLabel;
     private int batteryPercent;
     private ChargeSpeed chargeSpeed = ChargeSpeed.OFF;
 
@@ -61,6 +63,7 @@ final class OverlayView extends View {
     void applyTheme(int theme) {
         Context context = getContext();
         boolean dark = OverlaySettings.usesDarkColors(context, theme);
+        statusColor = statusColor(context, theme, dark);
         if (theme == OverlaySettings.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             trackColor = context.getColor(dark
                     ? android.R.color.system_neutral2_600 : android.R.color.system_neutral2_200);
@@ -71,13 +74,14 @@ final class OverlayView extends View {
             batteryColor = context.getColor(dark
                     ? android.R.color.system_accent1_500 : android.R.color.system_accent1_300);
         } else {
-            trackColor = dark ? 0xff56525d : 0xffd5cadc;
-            brightnessColor = dark ? 0xffd5a4b5 : 0xff8f4965;
-            volumeColor = dark ? 0xffbbabdf : 0xff624785;
-            batteryColor = dark ? 0xff897ba6 : 0xffb9a5cd;
+            if (dark) statusColor = 0xfff1f5fb;
+            trackColor = dark ? 0xff485565 : 0xffc9d6e4;
+            brightnessColor = dark ? 0xffffd197 : 0xff92531b;
+            volumeColor = dark ? 0xff9ecbff : 0xff175da2;
+            batteryColor = dark ? 0xff7494b6 : 0xff9ab8d6;
         }
-        panelColor = panelColor(context, theme, dark);
-        statusColor = statusColor(context, theme, dark);
+        // Keep small figures readable over bright game scenes.
+        panelColor = (panelColor(context, theme, dark) & 0x00ffffff) | 0xf2000000;
     }
 
     static int panelColor(Context context, int theme, boolean dark) {
@@ -86,7 +90,7 @@ final class OverlayView extends View {
                     ? android.R.color.system_neutral1_800 : android.R.color.system_neutral1_50);
             return 0xde000000 | (surface & 0x00ffffff);
         }
-        return dark ? 0xde38353e : 0xdef8f0fc;
+        return dark ? 0xde1e242d : 0xdef8fbff;
     }
 
     static int statusColor(Context context, int theme, boolean dark) {
@@ -94,7 +98,7 @@ final class OverlayView extends View {
             return context.getColor(dark
                     ? android.R.color.system_neutral1_100 : android.R.color.system_neutral1_900);
         }
-        return dark ? 0xffbcb7c3 : 0xff362c40;
+        return dark ? 0xffc5cfde : 0xff142133;
     }
 
     void update(boolean brightness, float level, int segments, String time,
@@ -120,6 +124,8 @@ final class OverlayView extends View {
         }
         this.brightness = brightness;
         this.level = nextLevel;
+        int percent = nextLevel == 0f ? 0 : Math.max(1, Math.round(nextLevel * 100));
+        levelLabel = getContext().getString(R.string.performance_percent, percent);
         this.segments = segments;
         this.time = time;
         this.batteryPercent = batteryPercent;
@@ -137,7 +143,8 @@ final class OverlayView extends View {
     }
 
     private float meterWidth() {
-        return 132f + SEGMENT_PITCH * segments;
+        // Fixed label slot prevents horizontal jumps at 9%, 10% and 100%.
+        return 196f + SEGMENT_PITCH * segments;
     }
 
     @Override
@@ -158,34 +165,41 @@ final class OverlayView extends View {
 
         float statusLeft = meterWidth() + GAP;
         paint.setColor(panelColor);
-        canvas.drawRoundRect(0, 0, meterWidth(), HEIGHT, 20, 20, paint);
-        canvas.drawRoundRect(statusLeft, 3, designWidth(), HEIGHT - 4, 20, 20, paint);
+        canvas.drawRoundRect(0, 0, meterWidth(), HEIGHT, 26, 26, paint);
+        canvas.drawRoundRect(statusLeft, 0, designWidth(), HEIGHT, 26, 26, paint);
 
         int meterColor = brightness ? brightnessColor : volumeColor;
         paint.setColor(meterColor);
         drawMeterIcon(canvas);
         for (int index = 0; index < segments; index++) {
             float fill = meterFill - index;
-            float x = 100f + SEGMENT_PITCH * index;
+            float x = 92f + SEGMENT_PITCH * index;
             if (fill < 1f) {
                 paint.setColor(trackColor);
-                canvas.drawRoundRect(x, 26, x + 18, 74, 4, 4, paint);
+                canvas.drawRoundRect(x, 28, x + 16, 72, 5, 5, paint);
             }
             if (fill > 0f) {
                 paint.setColor(meterColor);
                 paint.setAlpha(Math.round(Color.alpha(meterColor) * Math.min(fill, 1f)));
-                canvas.drawRoundRect(x, 26, x + 18, 74, 4, 4, paint);
+                canvas.drawRoundRect(x, 28, x + 16, 72, 5, 5, paint);
             }
         }
 
-        paint.setColor(statusColor);
         float baseline = HEIGHT / 2f - (paint.ascent() + paint.descent()) / 2f;
-        float clockWidth = STATUS_WIDTH - CLOCK_INSET - BATTERY_INSET - 12;
-        paint.setTextScaleX(Math.min(1f, clockWidth / paint.measureText(time)));
-        canvas.drawText(time, statusLeft + CLOCK_INSET, baseline, paint);
-        paint.setTextScaleX(1f);
+        paint.setColor(meterColor);
+        drawCenteredValue(canvas, levelLabel, meterWidth() - 96, 80, baseline);
+        paint.setColor(statusColor);
+        float clockWidth = STATUS_WIDTH - CLOCK_INSET - BATTERY_INSET - 16;
+        drawCenteredValue(canvas, time, statusLeft + CLOCK_INSET, clockWidth, baseline);
         drawBattery(canvas, designWidth() - BATTERY_INSET);
         canvas.restore();
+    }
+
+    private void drawCenteredValue(Canvas canvas, String value, float left, float width, float baseline) {
+        float measured = paint.measureText(value);
+        paint.setTextScaleX(Math.min(1f, width / measured));
+        canvas.drawText(value, left + Math.max(0f, width - measured) / 2f, baseline, paint);
+        paint.setTextScaleX(1f);
     }
 
     private void drawMeterIcon(Canvas canvas) {

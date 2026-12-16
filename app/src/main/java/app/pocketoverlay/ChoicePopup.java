@@ -34,16 +34,17 @@ final class ChoicePopup {
         list.requestFocus();
         if (current >= 0) list.setSelection(current);
 
-        int horizontal = dp(list, 16);
-        list.setPaddingRelative(horizontal, dp(list, 6), horizontal, dp(list, 8));
+        int horizontal = dp(list, 12);
+        list.setPaddingRelative(horizontal, dp(list, 8), horizontal, dp(list, 8));
         list.setDivider(new ColorDrawable(0));
-        list.setDividerHeight(dp(list, 5));
+        list.setDividerHeight(dp(list, 3));
         list.setDrawSelectorOnTop(true);
         GradientDrawable focus = tile(list, 0);
         focus.setStroke(dp(list, 2), accent);
         StateListDrawable cursor = new StateListDrawable();
         cursor.addState(new int[]{android.R.attr.state_pressed}, tile(list, 0x28000000 | (accent & 0xffffff)));
-        cursor.addState(new int[0], focus);
+        cursor.addState(new int[]{android.R.attr.state_focused}, focus);
+        cursor.addState(new int[0], new ColorDrawable(0));
         list.setSelector(cursor);
     }
 
@@ -72,7 +73,7 @@ final class ChoicePopup {
 
     private static GradientDrawable tile(View view, int color) {
         GradientDrawable background = new GradientDrawable();
-        background.setCornerRadius(dp(view, 10));
+        background.setCornerRadius(dp(view, 12));
         background.setColor(color);
         return background;
     }
@@ -109,17 +110,23 @@ final class ChoicePopup {
             if (recycled != row || !(row.getBackground() instanceof StateListDrawable)) {
                 StateListDrawable background = new StateListDrawable();
                 GradientDrawable active = tile(row, selection);
-                active.setStroke(dp(row, 1), accent);
                 background.addState(new int[]{android.R.attr.state_checked}, active);
                 background.addState(new int[]{android.R.attr.state_activated}, active.getConstantState().newDrawable());
                 background.addState(new int[0], tile(row, surface));
                 row.setBackground(background);
                 row.setMinimumHeight(dp(row, 48));
-                row.setPaddingRelative(dp(row, 14), dp(row, 7), dp(row, 14), dp(row, 7));
+                row.setPaddingRelative(dp(row, 14), dp(row, 9), dp(row, 14), dp(row, 9));
                 if (row instanceof TextView) {
                     TextView label = (TextView) row;
+                    // Platform choice rows can have a fixed height. Allow long app and
+                    // folder names to wrap at larger system font sizes.
+                    if (label.getLayoutParams() != null) {
+                        label.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    }
+                    label.setSingleLine(false);
+                    label.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
                     label.setTextColor(text);
-                    label.setTextSize(15);
+                    label.setTextSize(14);
                     label.setTypeface(row.getResources().getFont(R.font.inter));
                     if (row instanceof CheckedTextView) {
                         ((CheckedTextView) row).setCheckMarkTintList(ColorStateList.valueOf(accent));

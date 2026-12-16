@@ -30,6 +30,7 @@ final class PerformanceStats {
     static final String GPU_MHZ = "gpu_mhz";
     private static final File PROC_STAT = new File("/proc/stat");
     private static final File GPU_CLOCK = new File("/sys/class/kgsl/kgsl-3d0/gpuclk");
+    private static final File GPU_BUSY = new File("/sys/class/kgsl/kgsl-3d0/gpubusy");
     private static final File FAN_DUTY = new File("/sys/class/gpio5_pwm2/duty");
     private static final File FAN_PERIOD = new File("/sys/class/gpio5_pwm2/period");
     private static final File FAN_SPEED = new File("/sys/class/gpio5_pwm2/speed");
@@ -259,7 +260,7 @@ final class PerformanceStats {
 
     private static float gpuUsage() {
         try {
-            String[] fields = read(new File("/sys/class/kgsl/kgsl-3d0/gpubusy")).split("\\s+");
+            String[] fields = read(GPU_BUSY).split("\\s+");
             if (fields.length >= 2) {
                 long busy = Long.parseLong(fields[0]);
                 long total = Long.parseLong(fields[1]);
@@ -312,7 +313,8 @@ final class PerformanceStats {
     }
 
     private static String read(File file) throws IOException {
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+        // Sysfs counters are short lines. readLine still handles longer values.
+        try (BufferedReader reader = new BufferedReader(new FileReader(file), 128)) {
             String line = reader.readLine();
             return line == null ? "" : line.trim();
         }
